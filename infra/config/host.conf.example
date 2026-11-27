@@ -14,6 +14,11 @@ DATA_MAX_GB=40
 # The heartbeat fails and prune warns below this much free space, in GB.
 MIN_FREE_GB=25
 
+# RAM kept free for the OS and runner, in GB. Each runner service (and so its
+# jobs) is capped at total RAM minus this; an out-of-memory pipeline fails only
+# its own job. Re-run install-runner.sh --refresh after changing it.
+JOB_MEMORY_RESERVE_GB=4
+
 # Log files bigger than this aren't copied into the job's artifact, in MB.
 LOG_MAX_MB=20
 

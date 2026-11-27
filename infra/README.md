@@ -2,7 +2,7 @@
 
 The `end-to-end` tier runs pipelines on real test data on one Alliance cloud VM, through a persistent GitHub self-hosted runner. This directory holds everything needed to build that VM. Nothing here holds a secret, a token or a hostname.
 
-Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 64 GB RAM, a 250 GB volume attached as `/dev/vdb`, no GPU, root access, outbound internet. Inbound, only SSH from admin addresses: the runner only makes outbound HTTPS connections.
+Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and its jobs are capped at RAM minus `JOB_MEMORY_RESERVE_GB`), a 250 GB volume attached as `/dev/vdb`, no GPU, root access, outbound internet. Inbound, only SSH from admin addresses: the runner only makes outbound HTTPS connections.
 
 | Path | What |
 | --- | --- |
@@ -163,3 +163,6 @@ This uses only the job's `GITHUB_TOKEN`, because listing org runners would need 
 - That the runner reads the registration token from `ACTIONS_RUNNER_INPUT_TOKEN`. If not, pass `--token` once by hand.
 - The `openneuro-py download --dataset/--tag/--target-dir` options of the installed version.
 - Alliance flavour, quota type (Rapid Access or RAC), the volume's device name, and whether a persistent flavour is needed.
+- That job processes stay in the runner service's cgroup under `sudo` (`systemd-cgls`), so its `MemoryMax` caps them, and that an out-of-memory pipeline fails only its job (`OOMPolicy=continue`).
+- That `cache-fetch.sh openneuro` works as described: the GitHub mirror keeps text files in git and imaging files as git-annex links, and `openneuro-py --include` replaces an empty placeholder.
+- That `templateflow.api.get(<template>)` with no filters downloads every file of a template.

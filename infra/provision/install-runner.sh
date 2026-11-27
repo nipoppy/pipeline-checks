@@ -51,6 +51,11 @@ configure_service() {
         (cd "$dir" && ./svc.sh install "$owner")
     fi
     unit=$(<"$dir/.service")
+    # Jobs run under sudo inside this service's cgroup, so this caps them too.
+    local total_gb memory_max_gb
+    total_gb=$(awk '/^MemTotal:/ {print int($2 / 1024 / 1024)}' /proc/meminfo)
+    memory_max_gb=$((total_gb - JOB_MEMORY_RESERVE_GB))
+    ((memory_max_gb >= 4)) || die "only ${total_gb} GB RAM; can't keep ${JOB_MEMORY_RESERVE_GB} GB free"
     install -d -m 0755 "/etc/systemd/system/$unit.d"
     # No NoNewPrivileges: jobs need sudo to reach the job user.
     cat >"/etc/systemd/system/$unit.d/pipeline-checks.conf" <<EOF
@@ -63,6 +68,11 @@ Restart=always
 RestartSec=30
 PrivateTmp=yes
 ProtectSystem=full
+# Memory cap for the runner and its jobs; on OOM the kernel kills the biggest
+# process (the pipeline) and the runner keeps going.
+MemoryMax=${memory_max_gb}G
+MemorySwapMax=0
+OOMPolicy=continue
 EOF
     systemctl daemon-reload
     systemctl enable --quiet "$unit"

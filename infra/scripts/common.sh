@@ -14,14 +14,15 @@ LOCK_DIR=/run/lock/pipeline-checks
 JOB_USER=e2e-job
 CACHE_USER=e2e-cache
 RUNNERS_GROUP=e2e-runners
-CONTAINERS_MAX_GB=250
-DATA_MAX_GB=150
-MIN_FREE_GB=50
+CONTAINERS_MAX_GB=100
+DATA_MAX_GB=40
+MIN_FREE_GB=25
+JOB_MEMORY_RESERVE_GB=4
 LOG_MAX_MB=20
 PIPELINE_CHECKS_PACKAGE=nipoppy-pipeline-checks
 PIPELINE_CHECKS_GIT_URL=https://github.com/nipoppy/pipeline-checks.git
 TOOLS_REQUIREMENTS="openneuro-py templateflow"
-TEMPLATEFLOW_PREFETCH="MNI152NLin2009cAsym MNI152NLin6Asym OASIS30ANTs fsaverage"
+TEMPLATEFLOW_PREFETCH="all"
 UV_VERSION=""
 
 if [[ -r /etc/pipeline-checks/host.conf ]]; then
