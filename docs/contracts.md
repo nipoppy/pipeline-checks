@@ -24,7 +24,7 @@ They run in this order, whatever order `--tiers` gives:
 | `simulation` | Installs the bundle in a temporary study and renders each step's command with Nipoppy's `--simulate`; no container runs |
 | `end-to-end` | Runs the pipeline on test data on the VM |
 | `publication` | Checks right before `nipoppy pipeline upload` |
-| `compatibility` | Checks bundles against the upcoming Nipoppy; report only |
+| `compatibility` | Nipoppy validation warnings (e.g. deprecations) and deprecation rules, with whichever Nipoppy is installed; CI also runs it against upcoming Nipoppy. Report only |
 
 A tier is SKIPPED, never PASSED, when it has no registered checks or a check raises `SkipTier` (a precondition of the whole tier isn't met). A check that can't run on one bundle raises `SkipCheck`; the other checks still run and the result lists it under `skipped_checks`. Only PASSED counts as passing. The `compatibility` tier is report only: its result never changes the exit code.
 
@@ -154,4 +154,9 @@ These are the interfaces between the VM setup (`infra/`) and the end-to-end tier
 
 Each tier is a subpackage of `checks/`; its `__init__.py` registers the tier's checks (by importing the package's other modules) and sets `COMPLETE`.
 
-Not implemented yet: the `end_to_end`, `publication` and `compatibility` tiers, `Report.to_markdown` and the `publish` command.
+## Compatibility tier
+
+Report only: findings are INFO and the tier never changes the exit code.
+
+- `compatibility/nipoppy-warnings` runs the installed Nipoppy's bundle validation in-process: a strict pass with Python warnings turned into errors (during validation only, not while importing packages), plus a non-strict pass that collects Python and log warnings. Every error and warning is reported, prefixed with the Nipoppy version. With the released Nipoppy it shows current deprecations; to check against an upcoming Nipoppy, run the tier in an environment where that Nipoppy is installed. `validate.yml` does this as a separate, report-only job (see GitHub integration).
+- `compatibility/deprecated-fields` reads `deprecations.yml` in `checks/compatibility/`: a list of rules `{kind: config_field | file | schema_version, name, removed_in, message}`. `config_field` matches a key of `config.json` (top level or in a step), `file` a file name in the bundle, `schema_version` the `SCHEMA_VERSION` value. One finding per hit; the subject is `name`. The file has no rules yet: Nipoppy's only deprecated fields (`DATASET_NAME`, `VISIT_IDS`, `SESSION_IDS`) are in the study config, not in bundles.

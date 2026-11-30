@@ -362,7 +362,7 @@ class TestRunner:
         def crashes(bundle, ctx):
             raise RuntimeError("boom")
 
-        register_check("compatibility/upcoming-nipoppy")(crashes)
+        register_check("compatibility/nipoppy-warnings")(crashes)
         result = run_tier(Tier.COMPATIBILITY, bundle, context(tmp_path))
         assert result.status == TierStatus.FAILED
         report = BundleReport(

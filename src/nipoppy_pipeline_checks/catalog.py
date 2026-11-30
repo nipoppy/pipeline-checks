@@ -61,10 +61,10 @@ CHECK_CATALOG: dict[str, tuple[Tier, Severity, str]] = {
     "publication/latest-base": (PUBLICATION, E, "Base is the latest Zenodo revision"),
     "publication/clean-tree": (PUBLICATION, E, "Working tree is clean and on main"),
     # Compatibility (report only)
-    "compatibility/upcoming-nipoppy": (
+    "compatibility/nipoppy-warnings": (
         COMPATIBILITY,
         INFO,
-        "nipoppy/* on next Nipoppy",
+        "Nipoppy validation errors and warnings",
     ),
     "compatibility/deprecated-fields": (
         COMPATIBILITY,

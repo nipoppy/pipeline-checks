@@ -1,0 +1,10 @@
+# Deprecations that affect pipeline bundles. Each rule:
+#   kind: config_field | file | schema_version
+#   name: the field of config.json (top level or in a step), the file name in the
+#         bundle, or the SCHEMA_VERSION value
+#   removed_in: Nipoppy version that drops it
+#   message: what to do
+#
+# Nipoppy 0.4.8 deprecates DATASET_NAME, VISIT_IDS and SESSION_IDS, but only in
+# the study's global config, so no bundle rule applies yet.
+rules: []
