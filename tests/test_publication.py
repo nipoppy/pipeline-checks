@@ -9,13 +9,13 @@ import pytest
 from click.testing import CliRunner
 from nipoppy.zenodo_api import ZenodoAPIError
 
-from nipoppy_pipeline_checks import cli
-from nipoppy_pipeline_checks.bundle import Bundle, bundle_files
-from nipoppy_pipeline_checks.catalog import CHECK_CATALOG
-from nipoppy_pipeline_checks.checks import REGISTRY, CheckContext, run_tier
-from nipoppy_pipeline_checks.checks import publication as pub
-from nipoppy_pipeline_checks.config import ChecksConfig, Policy
-from nipoppy_pipeline_checks.findings import (
+from nipoppy_pipeline_tools import cli
+from nipoppy_pipeline_tools.bundle import Bundle, bundle_files
+from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
+from nipoppy_pipeline_tools.checks import REGISTRY, CheckContext, run_tier
+from nipoppy_pipeline_tools.checks import publication as pub
+from nipoppy_pipeline_tools.config import ChecksConfig, Policy
+from nipoppy_pipeline_tools.findings import (
     BundleReport,
     Report,
     Tier,
@@ -377,8 +377,8 @@ class TestPublish:
         assert FakeUpload.calls == []
 
     def test_end_to_end_required(self, publish, repo, tmp_path):
-        (repo / ".pipeline-checks").mkdir()
-        (repo / ".pipeline-checks" / "policy.yml").write_text(
+        (repo / ".pipeline-tools").mkdir()
+        (repo / ".pipeline-tools" / "policy.yml").write_text(
             "required_tiers: [static, simulation, end-to-end]\n"
         )
         vcs(repo, "add", ".")

@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # Add an item to the persistent caches, or mark a cached item as used, and print
-# its path as the job sees it (under /opt/pipeline-checks). Runs as e2e-cache
-# through sudo; the job user calls it through $PIPELINE_CHECKS_CACHE_FETCH.
+# its path as the job sees it (under /opt/pipeline-tools). Runs as e2e-cache
+# through sudo; the job user calls it through $PIPELINE_TOOLS_CACHE_FETCH.
 #
 # Usage:
 #   cache-fetch.sh image docker://REGISTRY/REPO@sha256:DIGEST
-#       -> /opt/pipeline-checks/containers/DIGEST.sif
+#       -> /opt/pipeline-tools/containers/DIGEST.sif
 #   cache-fetch.sh openneuro DATASET_ID VERSION PARTICIPANT [SESSION]
-#       -> /opt/pipeline-checks/data/openneuro/DATASET_ID/VERSION
+#       -> /opt/pipeline-tools/data/openneuro/DATASET_ID/VERSION
 #       (whole tree; imaging files real only for the fetched participants)
 #   cache-fetch.sh templateflow TEMPLATE
-#       -> /opt/pipeline-checks/templateflow (TEMPLATEFLOW_HOME)
+#       -> /opt/pipeline-tools/templateflow (TEMPLATEFLOW_HOME)
 #   cache-fetch.sh templateflow-all
 #       fetches or refreshes every TemplateFlow template
 #
 # Images must be pinned by digest and their registry must be in
-# /etc/pipeline-checks/registry-allowlist. Every call also refreshes the
+# /etc/pipeline-tools/registry-allowlist. Every call also refreshes the
 # item's modification time, which prune-caches.sh uses as "last used".
 set -euo pipefail
 # shellcheck source=common.sh
@@ -113,7 +113,7 @@ fetch_openneuro() {
     fi
     local subject_dir=sub-$participant
     [[ -n $session ]] && subject_dir+=/ses-$session
-    local marker=$dest/.pipeline-checks-fetched/${subject_dir//\//_}
+    local marker=$dest/.pipeline-tools-fetched/${subject_dir//\//_}
     if [[ ! -e $marker ]]; then
         log "downloading $subject_dir of OpenNeuro $dataset $version"
         "$PC_LIB/venv/bin/openneuro-py" download --dataset "$dataset" --tag "$version" \

@@ -1,0 +1,30 @@
+# Inputs for running the checks. Bots may edit this file.
+bundle_globs:
+  - pipelines/*/*
+e2e_defaults:
+  timeout_minutes: 720
+pipelines:
+  fmriprep:                  # every fmriprep version...
+    # Paths as seen by Nipoppy in the end-to-end job container, which mounts the
+    # VM's caches under /opt/pipeline-tools. The simulation tier only renders them.
+    variables:
+      FREESURFER_LICENSE_FILE: /opt/pipeline-tools/licenses/freesurfer.txt
+      TEMPLATEFLOW_HOME: /opt/pipeline-tools/templateflow
+    e2e:
+      data:
+        type: openneuro
+        dataset_id: ds000114
+        dataset_version: 1.0.2
+      participant_id: "01"
+      session_id: test
+      invocation_overrides:
+        default:
+          sloppy: true
+      timeout_minutes: 600
+    versions:
+      "20.2.7":              # ...except this one, which replaces the block above
+        variables:
+          FREESURFER_LICENSE_FILE: /opt/pipeline-tools/licenses/freesurfer.txt
+  mriqc:
+    variables:
+      TEMPLATEFLOW_HOME: /opt/pipeline-tools/templateflow

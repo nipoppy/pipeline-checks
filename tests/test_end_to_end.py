@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from nipoppy_pipeline_checks.bundle import Bundle
-from nipoppy_pipeline_checks.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
-from nipoppy_pipeline_checks.checks import CheckContext, run_tier
-from nipoppy_pipeline_checks.checks import end_to_end as e2e
-from nipoppy_pipeline_checks.checks.end_to_end import run as e2e_run
-from nipoppy_pipeline_checks.config import ChecksConfig, Setup
-from nipoppy_pipeline_checks.findings import Tier, TierResult, TierStatus
+from nipoppy_pipeline_tools.bundle import Bundle
+from nipoppy_pipeline_tools.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
+from nipoppy_pipeline_tools.checks import CheckContext, run_tier
+from nipoppy_pipeline_tools.checks import end_to_end as e2e
+from nipoppy_pipeline_tools.checks.end_to_end import run as e2e_run
+from nipoppy_pipeline_tools.config import ChecksConfig, Setup
+from nipoppy_pipeline_tools.findings import Tier, TierResult, TierStatus
 
 DATA = Path(__file__).parent / "data" / "simulation"
 DIGEST = "docker.io/example/tool@sha256:" + "a" * 64
@@ -141,7 +141,7 @@ def make_bundle(repo: Path, hpc_time="1:00:00", pipeline_type=None) -> Bundle:
 
 
 def make_ctx(tmp_path, bundle, e2e=True, **e2e_options) -> CheckContext:
-    entry = {"variables": {"LICENSE_FILE": "/opt/pipeline-checks/licenses/l.txt"}}
+    entry = {"variables": {"LICENSE_FILE": "/opt/pipeline-tools/licenses/l.txt"}}
     if e2e:
         entry["e2e"] = {
             "data": {
@@ -189,7 +189,7 @@ def run(tmp_path, repo, **options):
 
 
 def test_tier_is_complete():
-    from nipoppy_pipeline_checks.checks import REGISTRY
+    from nipoppy_pipeline_tools.checks import REGISTRY
 
     assert e2e.COMPLETE
     assert {i for i, s in REGISTRY.items() if s.tier == Tier.END_TO_END} == E2E_IDS

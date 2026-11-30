@@ -14,7 +14,7 @@ set -uo pipefail
 SPIKE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nested-experiment.XXXXXX")"
 CACHE="$WORK/cache"          # stands in for the VM's read-only caches
-MOUNT=/opt/pipeline-checks   # where the caches appear in the containers
+MOUNT=/opt/pipeline-tools   # where the caches appear in the containers
 # Pin to a digest on the VM, e.g. INNER_IMAGE=docker://busybox@sha256:<digest>.
 INNER_IMAGE="${INNER_IMAGE:-docker://busybox:1.36}"
 HOME_MARKER="$HOME/.nested-experiment-marker-$$"

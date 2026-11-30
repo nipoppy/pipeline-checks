@@ -498,7 +498,7 @@ wheels = [
 ]
 
 [[package]]
-name = "nipoppy-pipeline-checks"
+name = "nipoppy-pipeline-tools"
 version = "0.0.1"
 source = { editable = "." }
 dependencies = [

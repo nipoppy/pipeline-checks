@@ -2,15 +2,15 @@
 # Settings and helpers shared by the end-to-end host scripts. Sourced, not run.
 #
 # Scripts run through sudo get a reset environment, so settings come only from
-# the defaults below and the root-owned /etc/pipeline-checks/host.conf.
+# the defaults below and the root-owned /etc/pipeline-tools/host.conf.
 
-# --- Defaults (override in /etc/pipeline-checks/host.conf) -------------------
-PC_LIB=/usr/local/lib/pipeline-checks
-CACHE_ROOT=/srv/pipeline-checks/cache      # writable by e2e-cache only
-JOBS_ROOT=/srv/pipeline-checks/jobs        # per-job directories, owned by e2e-job
-RUNNERS_ROOT=/srv/pipeline-checks/runners  # one directory per runner registration
-MOUNT_ROOT=/opt/pipeline-checks            # read-only bind mounts of CACHE_ROOT/*
-LOCK_DIR=/run/lock/pipeline-checks
+# --- Defaults (override in /etc/pipeline-tools/host.conf) -------------------
+PC_LIB=/usr/local/lib/pipeline-tools
+CACHE_ROOT=/srv/pipeline-tools/cache      # writable by e2e-cache only
+JOBS_ROOT=/srv/pipeline-tools/jobs        # per-job directories, owned by e2e-job
+RUNNERS_ROOT=/srv/pipeline-tools/runners  # one directory per runner registration
+MOUNT_ROOT=/opt/pipeline-tools            # read-only bind mounts of CACHE_ROOT/*
+LOCK_DIR=/run/lock/pipeline-tools
 JOB_USER=e2e-job
 CACHE_USER=e2e-cache
 RUNNERS_GROUP=e2e-runners
@@ -19,20 +19,20 @@ DATA_MAX_GB=40
 MIN_FREE_GB=25
 JOB_MEMORY_RESERVE_GB=4
 LOG_MAX_MB=20
-PIPELINE_CHECKS_PACKAGE=nipoppy-pipeline-checks
-PIPELINE_CHECKS_GIT_URL=https://github.com/nipoppy/pipeline-checks.git
+PIPELINE_TOOLS_PACKAGE=nipoppy-pipeline-tools
+PIPELINE_TOOLS_GIT_URL=https://github.com/nipoppy/pipeline-tools.git
 TOOLS_REQUIREMENTS="openneuro-py templateflow"
 TEMPLATEFLOW_PREFETCH="all"
 UV_VERSION=""
 
-if [[ -r /etc/pipeline-checks/host.conf ]]; then
+if [[ -r /etc/pipeline-tools/host.conf ]]; then
     # shellcheck source=../config/host.conf.example
-    source /etc/pipeline-checks/host.conf
+    source /etc/pipeline-tools/host.conf
 fi
 
 LOCK_FILE=$LOCK_DIR/e2e.lock          # one heavy job at a time
 CACHE_LOCK_FILE=$LOCK_DIR/cache.lock  # cache writes vs prune
-REGISTRY_ALLOWLIST=/etc/pipeline-checks/registry-allowlist
+REGISTRY_ALLOWLIST=/etc/pipeline-tools/registry-allowlist
 LICENSE_FILE=$MOUNT_ROOT/licenses/freesurfer.txt
 
 log() { printf '[%s] %s\n' "${0##*/}" "$*" >&2; }
@@ -86,7 +86,7 @@ wipe_dir_contents() {
 # --- Input validation ---------------------------------------------------------
 
 # A PyPI release (PEP 440 subset) or a 40-character commit SHA.
-valid_pipeline_checks_spec() {
+valid_pipeline_tools_spec() {
     [[ $1 =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]] ||
         [[ $1 =~ ^[0-9a-f]{40}$ ]]
 }

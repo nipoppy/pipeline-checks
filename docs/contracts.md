@@ -4,16 +4,16 @@ These are the interfaces and file formats the package is built on. Change them h
 
 | Contract | File | Used by |
 | --- | --- | --- |
-| Tiers, findings, tier results, JSON report, tier output keys | `src/nipoppy_pipeline_checks/findings.py` | every tier, the publication gate, CI summaries |
-| Check ids, tiers, default severities, policy sets | `src/nipoppy_pipeline_checks/catalog.py` | all checks, reviewers |
-| `.pipeline-checks/policy.yml` and `setup.yml` | `src/nipoppy_pipeline_checks/config.py`, `examples/.pipeline-checks/` | every repo |
-| Check registry, policy, tier runner | `src/nipoppy_pipeline_checks/checks/__init__.py` | all checks |
-| Image normalization and allowlist matching | `src/nipoppy_pipeline_checks/images.py` | `safety/image-registry`, `simulation/image-digest` |
-| Bundle discovery, paths, hash, reference resolution | `src/nipoppy_pipeline_checks/bundle.py` | CLI, gates, sync |
-| Mirror layout (`zenodo-record.json` next to an untouched `files/`), `index.json` | `src/nipoppy_pipeline_checks/schemas/mirror.py` | mirror, sync |
-| `zenodo_ids.json` in authoring repos | `src/nipoppy_pipeline_checks/schemas/zenodo_ids.py` | sync, publish helper |
-| Markdown summary | `src/nipoppy_pipeline_checks/markdown.py` | PR comments, job summaries |
-| CLI | `src/nipoppy_pipeline_checks/cli.py` | users, CI, VM runner, LLM loops |
+| Tiers, findings, tier results, JSON report, tier output keys | `src/nipoppy_pipeline_tools/findings.py` | every tier, the publication gate, CI summaries |
+| Check ids, tiers, default severities, policy sets | `src/nipoppy_pipeline_tools/catalog.py` | all checks, reviewers |
+| `.pipeline-tools/policy.yml` and `setup.yml` | `src/nipoppy_pipeline_tools/config.py`, `examples/.pipeline-tools/` | every repo |
+| Check registry, policy, tier runner | `src/nipoppy_pipeline_tools/checks/__init__.py` | all checks |
+| Image normalization and allowlist matching | `src/nipoppy_pipeline_tools/images.py` | `safety/image-registry`, `simulation/image-digest` |
+| Bundle discovery, paths, hash, reference resolution | `src/nipoppy_pipeline_tools/bundle.py` | CLI, gates, sync |
+| Mirror layout (`zenodo-record.json` next to an untouched `files/`), `index.json` | `src/nipoppy_pipeline_tools/schemas/mirror.py` | mirror, sync |
+| `zenodo_ids.json` in authoring repos | `src/nipoppy_pipeline_tools/schemas/zenodo_ids.py` | sync, publish helper |
+| Markdown summary | `src/nipoppy_pipeline_tools/markdown.py` | PR comments, job summaries |
+| CLI | `src/nipoppy_pipeline_tools/cli.py` | users, CI, VM runner, LLM loops |
 | GitHub action and reusable workflow | `action.yml`, `.github/workflows/validate.yml` | pipeline repos |
 
 ## Tiers
@@ -51,7 +51,7 @@ Checks in the other tiers use the tier name as the category, e.g. `simulation/co
 
 ## Configuration
 
-Two files in `<repo root>/.pipeline-checks/`. A missing file means default settings, and the report says so.
+Two files in `<repo root>/.pipeline-tools/`. A missing file means default settings, and the report says so.
 
 | File | Contents | Who edits it |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Two files in `<repo root>/.pipeline-checks/`. A missing file means default setti
 
 Per-pipeline setup is keyed by pipeline name. An entry under `versions:` replaces the pipeline-level setup for that version. Names and versions are never parsed from strings.
 
-Pipeline `variables` are one set for both the simulation and end-to-end tiers. Values are paths as seen by Nipoppy in the end-to-end job container, which mounts the VM's caches under `/opt/pipeline-checks`: `licenses/` (e.g. `licenses/freesurfer.txt`), `templateflow/` and `data/` (constants `E2E_*` in `config.py`). The simulation tier only renders them into commands, so they don't need to exist there.
+Pipeline `variables` are one set for both the simulation and end-to-end tiers. Values are paths as seen by Nipoppy in the end-to-end job container, which mounts the VM's caches under `/opt/pipeline-tools`: `licenses/` (e.g. `licenses/freesurfer.txt`), `templateflow/` and `data/` (constants `E2E_*` in `config.py`). The simulation tier only renders them into commands, so they don't need to exist there.
 
 A pipeline entry applies to every pipeline type with that name. Use `versions:` to give same-named pipelines of different types different setups.
 
@@ -86,7 +86,7 @@ Names are lowercased, `docker://` is removed, Docker Hub and its alias hosts (`i
 
 ## Zenodo access
 
-All Zenodo calls go through Nipoppy's `nipoppy.zenodo_api.ZenodoAPI`. Until Nipoppy has the missing pieces below, `nipoppy_pipeline_checks.zenodo` holds a small subclass of `ZenodoAPI` that adds only those methods, reusing its HTTP client and errors; it is meant to be moved into Nipoppy.
+All Zenodo calls go through Nipoppy's `nipoppy.zenodo_api.ZenodoAPI`. Until Nipoppy has the missing pieces below, `nipoppy_pipeline_tools.zenodo` holds a small subclass of `ZenodoAPI` that adds only those methods, reusing its HTTP client and errors; it is meant to be moved into Nipoppy.
 
 | Need | `ZenodoAPI` |
 | --- | --- |
@@ -104,10 +104,10 @@ Missing pieces live in the subclass until they are added to `ZenodoAPI` in Nipop
 ## CLI
 
 ```console
-nipoppy-pipeline-check check [BUNDLE ...] --tiers static,simulation \
-  --repo-root . --config-dir .pipeline-checks --reference <dir> \
+nipoppy-pipeline-tools check [BUNDLE ...] --tiers static,simulation \
+  --repo-root . --config-dir .pipeline-tools --reference <dir> \
   --work-dir <dir> --report report.json
-nipoppy-pipeline-check publish <bundle> --password-file <token file> \
+nipoppy-pipeline-tools publish <bundle> --password-file <token file> \
   [--zenodo-id <id>] [--community] [--yes] [--end-to-end-report <report.json>]
 ```
 
@@ -140,24 +140,24 @@ The tier checks right before the upload, against `CheckContext.validated_report`
 
 ### Publishing from a community repo
 
-`.github/workflows/publish.yml` (`workflow_call`) publishes one bundle as a new version of an existing record (inputs `bundle`, `zenodo-id`, `pipeline-checks-version`; secret `zenodo-token`, read from the environment named by `environment`, default `zenodo-admin`). It runs only on the default branch, with `contents: read`, and calls `publish --yes --no-clean-tree-check`. The report is uploaded as an artifact. If `required_tiers` in `policy.yml` includes `end-to-end`, the caller runs the end-to-end workflow first and passes the name of the artifact holding its `report.json` as `end-to-end-report-artifact`; without it the publication tier fails.
+`.github/workflows/publish.yml` (`workflow_call`) publishes one bundle as a new version of an existing record (inputs `bundle`, `zenodo-id`, `pipeline-tools-version`; secret `zenodo-token`, read from the environment named by `environment`, default `zenodo-admin`). It runs only on the default branch, with `contents: read`, and calls `publish --yes --no-clean-tree-check`. The report is uploaded as an artifact. If `required_tiers` in `policy.yml` includes `end-to-end`, the caller runs the end-to-end workflow first and passes the name of the artifact holding its `report.json` as `end-to-end-report-artifact`; without it the publication tier fails.
 
 ## GitHub integration
 
-- `action.yml` (composite action) installs `nipoppy-pipeline-checks` into its own virtual environment (a PyPI version or a full commit SHA, plus an optional Nipoppy version), runs `check` with `--report` and `--markdown`, appends the Markdown to `$GITHUB_STEP_SUMMARY` and sets the outputs `exit-code`, `report-path` and `markdown-path`. Inputs reach the shell only through `env:`. The step fails when the CLI exits non-zero.
-- `.github/workflows/validate.yml` (`workflow_call`) checks out the calling repo with full history and the action at `pipeline-checks-ref`, runs it with `--changed-since <PR base sha>` on pull requests (every bundle on other events), uploads the JSON report and Markdown as an artifact, and posts or updates one PR comment (marked with `<!-- nipoppy-pipeline-checks -->`) only if the PR's head repo is the same repo. Fork PRs get the job summary only. The workflow needs `contents: read` and `pull-requests: write`; the caller must grant both.
+- `action.yml` (composite action) installs `nipoppy-pipeline-tools` into its own virtual environment (a PyPI version or a full commit SHA, plus an optional Nipoppy version), runs `check` with `--report` and `--markdown`, appends the Markdown to `$GITHUB_STEP_SUMMARY` and sets the outputs `exit-code`, `report-path` and `markdown-path`. Inputs reach the shell only through `env:`. The step fails when the CLI exits non-zero.
+- `.github/workflows/validate.yml` (`workflow_call`) checks out the calling repo with full history and the action at `pipeline-tools-ref`, runs it with `--changed-since <PR base sha>` on pull requests (every bundle on other events), uploads the JSON report and Markdown as an artifact, and posts or updates one PR comment (marked with `<!-- nipoppy-pipeline-tools -->`) only if the PR's head repo is the same repo. Fork PRs get the job summary only. The workflow needs `contents: read` and `pull-requests: write`; the caller must grant both.
 - A second job in `validate.yml`, `upcoming-nipoppy` (input of the same name, default `main`; empty skips it), installs that Nipoppy and runs only the `compatibility` tier. It is report-only (`continue-on-error`), writes to the job summary and its own artifact, and doesn't post a PR comment. The action's `nipoppy-version` input accepts a release, `main` or a full commit SHA.
 
-## Sync from the mirror
+## Pulling from the mirror
 
-`nipoppy-pipeline-check sync-from-mirror` brings an authoring repo up to date with Zenodo through the mirror, without calling Zenodo. Options: `--repo-root`, `--mirror` (a local checkout or the base URL of its raw files; default: `main` of `nipoppy/pipeline-store-mirror` on GitHub), `--zenodo-ids` (default `zenodo_ids.json`), `--dry-run`, `--summary <path>` (Markdown for a PR body). Bundle globs come from `setup.yml`. It exits 0 after the summary and 2 on errors.
+`nipoppy-pipeline-tools pull` brings an authoring repo up to date with Zenodo through the mirror, without calling Zenodo. Options: `--repo-root`, `--mirror` (a local checkout or the base URL of its raw files; default: `main` of `nipoppy/pipeline-store-mirror` on GitHub), `--zenodo-ids` (default `zenodo_ids.json`), `--dry-run`, `--summary <path>` (Markdown for a PR body). Bundle globs come from `setup.yml`. It exits 0 after the summary and 2 on errors.
 
 - **Newer version on Zenodo** (later in the concept's `record_ids`): the bundle's files are replaced with the mirror's `files/` of the latest version exactly (MD5-checked, extra files removed) and `record_id` is updated. Local edits to that bundle are overwritten.
 - **Removed or missing concept:** reported; files are untouched.
 - **Local changes not published:** the bundle's files differ from its recorded version and there is no newer one; reported, nothing changes.
 - **Bundle not in `zenodo_ids.json`:** added only if exactly one unclaimed index entry has the same type, name, version and file MD5 map.
 
-`.github/workflows/sync-from-mirror.yml` (`workflow_call`; inputs `pipeline-checks-version`, `mirror`, `zenodo-ids`, `branch`; secret `token`) runs the command and, if anything changed, force-pushes the branch (default `sync-from-mirror`), opens or updates one PR with the summary and enables auto-merge (`gh pr merge --auto --squash`). `token` must be a personal access token or GitHub App token with `contents: write` and `pull-requests: write`: a PR opened with `GITHUB_TOKEN` doesn't trigger the required checks, so it would never merge. The repo needs "Allow auto-merge" and required status checks on the default branch.
+`.github/workflows/pull.yml` (`workflow_call`; inputs `pipeline-tools-version`, `mirror`, `zenodo-ids`, `branch`; secret `token`) runs the command and, if anything changed, force-pushes the branch (default `pipeline-tools-pull`), opens or updates one PR with the summary and enables auto-merge (`gh pr merge --auto --squash`). `token` must be a personal access token or GitHub App token with `contents: write` and `pull-requests: write`: a PR opened with `GITHUB_TOKEN` doesn't trigger the required checks, so it would never merge. The repo needs "Allow auto-merge" and required status checks on the default branch.
 
 ## Bundle files
 
@@ -182,15 +182,15 @@ index.json               # our own index of concepts and their latest versions
 
 These are the interfaces between the VM setup (`infra/`) and the end-to-end tier:
 
-- **Read-only caches** under `/opt/pipeline-checks`: `licenses/`, `templateflow/`, `data/` (OpenNeuro datasets at `data/openneuro/<dataset_id>/<dataset_version>`) and `containers/` (`<sha256>.sif`, one per image digest). Constants `E2E_*` in `config.py`.
-- **Filling the caches.** The job can't write the caches. The end-to-end tier asks for each item with the command in `$PIPELINE_CHECKS_CACHE_FETCH` and uses the path it prints: `… image docker://<repo>@sha256:<digest>`, `… openneuro <dataset_id> <dataset_version> <participant_id> [<session_id>]`, `… templateflow <template>`. It calls it even when the item is already cached, because the call also marks the item as recently used for cache pruning.
+- **Read-only caches** under `/opt/pipeline-tools`: `licenses/`, `templateflow/`, `data/` (OpenNeuro datasets at `data/openneuro/<dataset_id>/<dataset_version>`) and `containers/` (`<sha256>.sif`, one per image digest). Constants `E2E_*` in `config.py`.
+- **Filling the caches.** The job can't write the caches. The end-to-end tier asks for each item with the command in `$PIPELINE_TOOLS_CACHE_FETCH` and uses the path it prints: `… image docker://<repo>@sha256:<digest>`, `… openneuro <dataset_id> <dataset_version> <participant_id> [<session_id>]`, `… templateflow <template>`. It calls it even when the item is already cached, because the call also marks the item as recently used for cache pruning.
 - **Logs** go under `<work-dir>/logs/`; the VM collects them as artifacts. `StepRun.log_path` is relative to the work directory.
 - Pipeline containers run without network, like on most HPC compute nodes, so everything a pipeline downloads at runtime must come from the caches. The VM keeps a copy of every TemplateFlow template (about 12 GB), refreshed weekly.
 - OpenNeuro datasets keep their full file tree, so the full-dataset simulation sees every participant and session. Imaging files are real only for the participant (and session) being tested; for everyone else they are empty placeholders. Text files (JSON sidecars, TSVs, top-level files) are real everywhere, so metadata can be parsed. Participants fetched for earlier runs keep their real files.
 
 ## End-to-end tier
 
-Preconditions, each a `SkipTier`: `$PIPELINE_CHECKS_CACHE_FETCH` is set; the pipeline has an `e2e` setup; it is a processing pipeline; `--work-dir` is given; the image digest is known (the simulation tier's `image_digest`, else resolved from the image tag with the simulation tier's registry helper). The runner has already refused the tier unless the static safety checks ran and none blocks.
+Preconditions, each a `SkipTier`: `$PIPELINE_TOOLS_CACHE_FETCH` is set; the pipeline has an `e2e` setup; it is a processing pipeline; `--work-dir` is given; the image digest is known (the simulation tier's `image_digest`, else resolved from the image tag with the simulation tier's registry helper). The runner has already refused the tier unless the static safety checks ran and none blocks.
 
 The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dataset (`openneuro ...`), builds a study, then runs everything once, on the first check; each check reads the outcome.
 

@@ -7,18 +7,18 @@ from pathlib import Path
 import httpx
 import pytest
 
-from nipoppy_pipeline_checks.bundle import Bundle
-from nipoppy_pipeline_checks.catalog import CHECK_CATALOG
-from nipoppy_pipeline_checks.checks import CheckContext, run_tier
-from nipoppy_pipeline_checks.checks import simulation as sim
-from nipoppy_pipeline_checks.checks.simulation import registry
-from nipoppy_pipeline_checks.checks.simulation.diff import (
+from nipoppy_pipeline_tools.bundle import Bundle
+from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
+from nipoppy_pipeline_tools.checks import CheckContext, run_tier
+from nipoppy_pipeline_tools.checks import simulation as sim
+from nipoppy_pipeline_tools.checks.simulation import registry
+from nipoppy_pipeline_tools.checks.simulation.diff import (
     diff_commands,
     normalize_command,
     parse_flags,
 )
-from nipoppy_pipeline_checks.config import ChecksConfig, Setup
-from nipoppy_pipeline_checks.findings import Severity, Tier, TierStatus
+from nipoppy_pipeline_tools.config import ChecksConfig, Setup
+from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
 
 DATA = Path(__file__).parent / "data" / "simulation"
 
@@ -26,7 +26,7 @@ DATA = Path(__file__).parent / "data" / "simulation"
 DIGEST = "sha256:" + "a" * 64
 
 
-LICENSE = "/opt/pipeline-checks/licenses/license.txt"
+LICENSE = "/opt/pipeline-tools/licenses/license.txt"
 
 
 SIMULATION_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.SIMULATION}

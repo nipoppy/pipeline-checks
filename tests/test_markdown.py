@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from nipoppy_pipeline_checks import checks
-from nipoppy_pipeline_checks.cli import main
-from nipoppy_pipeline_checks.findings import (
+from nipoppy_pipeline_tools import checks
+from nipoppy_pipeline_tools.cli import main
+from nipoppy_pipeline_tools.findings import (
     BundleReport,
     Finding,
     Report,
@@ -18,7 +18,7 @@ from nipoppy_pipeline_checks.findings import (
     TierResult,
     TierStatus,
 )
-from nipoppy_pipeline_checks.markdown import MAX_CHARS, render_markdown
+from nipoppy_pipeline_tools.markdown import MAX_CHARS, render_markdown
 
 BUNDLE = "pipelines/processing/tool-1.0.0"
 

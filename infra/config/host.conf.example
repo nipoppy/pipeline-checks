@@ -1,7 +1,7 @@
 # shellcheck shell=bash disable=SC2034  # read by the scripts that source it
 # Host settings for the end-to-end runner VM, installed as
-# /etc/pipeline-checks/host.conf (root:root 0644). Sourced by the scripts in
-# /usr/local/lib/pipeline-checks; unset values use the defaults in common.sh.
+# /etc/pipeline-tools/host.conf (root:root 0644). Sourced by the scripts in
+# /usr/local/lib/pipeline-tools; unset values use the defaults in common.sh.
 # Changing a path here also needs setup-host.sh to be re-run.
 
 # Cache size limits, in GB (see prune-caches.sh). TemplateFlow and licenses are
@@ -25,7 +25,7 @@ LOG_MAX_MB=20
 # uv release to install, e.g. 0.9.5. Empty: the latest release.
 UV_VERSION=""
 
-# Packages for cache-fetch.sh, installed in /usr/local/lib/pipeline-checks/venv.
+# Packages for cache-fetch.sh, installed in /usr/local/lib/pipeline-tools/venv.
 # Pin versions (e.g. "openneuro-py==X templateflow==Y") once the setup works.
 TOOLS_REQUIREMENTS="openneuro-py templateflow"
 

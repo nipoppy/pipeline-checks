@@ -12,7 +12,7 @@
 # never written to disk or passed on a command line.
 set -euo pipefail
 # shellcheck source=../scripts/common.sh
-source /usr/local/lib/pipeline-checks/common.sh
+source /usr/local/lib/pipeline-tools/common.sh
 require_user root
 
 url="" name="" user="" version="" sha256="" group=e2e labels=e2e refresh=""
@@ -58,10 +58,10 @@ configure_service() {
     ((memory_max_gb >= 4)) || die "only ${total_gb} GB RAM; can't keep ${JOB_MEMORY_RESERVE_GB} GB free"
     install -d -m 0755 "/etc/systemd/system/$unit.d"
     # No NoNewPrivileges: jobs need sudo to reach the job user.
-    cat >"/etc/systemd/system/$unit.d/pipeline-checks.conf" <<EOF
-# Managed by pipeline-checks infra/provision/install-runner.sh.
+    cat >"/etc/systemd/system/$unit.d/pipeline-tools.conf" <<EOF
+# Managed by pipeline-tools infra/provision/install-runner.sh.
 [Unit]
-RequiresMountsFor=/srv/pipeline-checks /opt/pipeline-checks/licenses /opt/pipeline-checks/templateflow /opt/pipeline-checks/data /opt/pipeline-checks/containers
+RequiresMountsFor=/srv/pipeline-tools /opt/pipeline-tools/licenses /opt/pipeline-tools/templateflow /opt/pipeline-tools/data /opt/pipeline-tools/containers
 
 [Service]
 Restart=always

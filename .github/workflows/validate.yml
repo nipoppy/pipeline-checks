@@ -11,11 +11,11 @@
 #   on: {pull_request: {}, schedule: [{cron: "17 5 * * 1"}], workflow_dispatch: {}}
 #   jobs:
 #     validate:
-#       uses: nipoppy/pipeline-checks/.github/workflows/validate.yml@vX.Y.Z
+#       uses: nipoppy/pipeline-tools/.github/workflows/validate.yml@vX.Y.Z
 #       permissions: {contents: read, pull-requests: write}
 #       with:
-#         pipeline-checks-ref: vX.Y.Z
-#         pipeline-checks-version: X.Y.Z
+#         pipeline-tools-ref: vX.Y.Z
+#         pipeline-tools-version: X.Y.Z
 #
 # The repo's files are read as data; the simulation tier renders commands and
 # runs no container.
@@ -24,14 +24,14 @@ name: validate
 on:
   workflow_call:
     inputs:
-      pipeline-checks-ref:
-        description: Tag or commit SHA of nipoppy/pipeline-checks that provides the action.
+      pipeline-tools-ref:
+        description: Tag or commit SHA of nipoppy/pipeline-tools that provides the action.
         type: string
         required: true
-      pipeline-checks-version:
+      pipeline-tools-version:
         description: >-
-          nipoppy-pipeline-checks release on PyPI (e.g. 0.3.1), or a full commit
-          SHA of nipoppy/pipeline-checks.
+          nipoppy-pipeline-tools release on PyPI (e.g. 0.3.1), or a full commit
+          SHA of nipoppy/pipeline-tools.
         type: string
         required: true
       nipoppy-version:
@@ -43,7 +43,7 @@ on:
         type: string
         default: static,simulation
       config-dir:
-        description: Directory with policy.yml and setup.yml. Default is .pipeline-checks.
+        description: Directory with policy.yml and setup.yml. Default is .pipeline-tools.
         type: string
         default: ""
       upcoming-nipoppy:
@@ -77,37 +77,37 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check out the pipeline-checks action
+      - name: Check out the pipeline-tools action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          repository: nipoppy/pipeline-checks
-          ref: ${{ inputs.pipeline-checks-ref }}
-          path: _pipeline-checks-action
+          repository: nipoppy/pipeline-tools
+          ref: ${{ inputs.pipeline-tools-ref }}
+          path: _pipeline-tools-action
           persist-credentials: false
 
       - name: Keep the action checkout out of the git status
-        run: echo "/_pipeline-checks-action/" >>.git/info/exclude
+        run: echo "/_pipeline-tools-action/" >>.git/info/exclude
 
       - name: Run the checks
         id: checks
-        uses: ./_pipeline-checks-action  # zizmor: ignore[self-repository]
+        uses: ./_pipeline-tools-action  # zizmor: ignore[self-repository]
         with:
-          version: ${{ inputs.pipeline-checks-version }}
+          version: ${{ inputs.pipeline-tools-version }}
           nipoppy-version: ${{ inputs.nipoppy-version }}
           tiers: ${{ inputs.tiers }}
           config-dir: ${{ inputs.config-dir }}
           changed-since: ${{ github.event.pull_request.base.sha }}
-          report-path: pipeline-checks-report.json
-          markdown-path: pipeline-checks-report.md
+          report-path: pipeline-tools-report.json
+          markdown-path: pipeline-tools-report.md
 
       - name: Upload the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: pipeline-checks-${{ github.run_id }}-${{ github.run_attempt }}
+          name: pipeline-tools-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            pipeline-checks-report.json
-            pipeline-checks-report.md
+            pipeline-tools-report.json
+            pipeline-tools-report.md
           if-no-files-found: warn
           retention-days: 30
 
@@ -122,9 +122,9 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          [[ -f pipeline-checks-report.md ]] || exit 0
-          marker='<!-- nipoppy-pipeline-checks -->'
-          { echo "$marker"; cat pipeline-checks-report.md; } >comment.md
+          [[ -f pipeline-tools-report.md ]] || exit 0
+          marker='<!-- nipoppy-pipeline-tools -->'
+          { echo "$marker"; cat pipeline-tools-report.md; } >comment.md
           id=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" |
             head -n 1)
@@ -149,21 +149,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Check out the pipeline-checks action
+      - name: Check out the pipeline-tools action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          repository: nipoppy/pipeline-checks
-          ref: ${{ inputs.pipeline-checks-ref }}
-          path: _pipeline-checks-action
+          repository: nipoppy/pipeline-tools
+          ref: ${{ inputs.pipeline-tools-ref }}
+          path: _pipeline-tools-action
           persist-credentials: false
 
       - name: Keep the action checkout out of the git status
-        run: echo "/_pipeline-checks-action/" >>.git/info/exclude
+        run: echo "/_pipeline-tools-action/" >>.git/info/exclude
 
       - name: Run the compatibility tier
-        uses: ./_pipeline-checks-action  # zizmor: ignore[self-repository]
+        uses: ./_pipeline-tools-action  # zizmor: ignore[self-repository]
         with:
-          version: ${{ inputs.pipeline-checks-version }}
+          version: ${{ inputs.pipeline-tools-version }}
           nipoppy-version: ${{ inputs.upcoming-nipoppy }}
           tiers: compatibility
           config-dir: ${{ inputs.config-dir }}
@@ -175,7 +175,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: pipeline-checks-compatibility-${{ github.run_id }}-${{ github.run_attempt }}
+          name: pipeline-tools-compatibility-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             compatibility-report.json
             compatibility-report.md

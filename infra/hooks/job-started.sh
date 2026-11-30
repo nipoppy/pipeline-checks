@@ -8,7 +8,7 @@
 #    runner's job holds the end-to-end lock.
 set -euo pipefail
 # shellcheck source=../scripts/common.sh
-source /usr/local/lib/pipeline-checks/common.sh
+source /usr/local/lib/pipeline-tools/common.sh
 
 log "job started: ${GITHUB_REPOSITORY:-?} (${GITHUB_EVENT_NAME:-?}) run ${GITHUB_RUN_ID:-?}"
 

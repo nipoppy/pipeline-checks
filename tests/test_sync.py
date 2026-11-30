@@ -1,4 +1,4 @@
-"""Tests for the sync from the mirror."""
+"""Tests for pulling from the mirror."""
 
 import hashlib
 import json
@@ -8,8 +8,8 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from nipoppy_pipeline_checks.cli import main
-from nipoppy_pipeline_checks.schemas.zenodo_ids import ZenodoIds
+from nipoppy_pipeline_tools.cli import main
+from nipoppy_pipeline_tools.schemas.zenodo_ids import ZenodoIds
 
 PATH = "pipelines/processing/tool-1.0.0"
 CONFIG = json.dumps({"NAME": "tool", "VERSION": "1.0.0", "PIPELINE_TYPE": "processing"})
@@ -75,7 +75,7 @@ def _sync(repo: Path, mirror: Path, *args: str) -> str:
     result = CliRunner().invoke(
         main,
         [
-            "sync-from-mirror",
+            "pull",
             "--repo-root",
             str(repo),
             "--mirror",
@@ -202,7 +202,7 @@ class TestErrors:
         result = CliRunner().invoke(
             main,
             [
-                "sync-from-mirror",
+                "pull",
                 "--repo-root",
                 str(repo),
                 "--mirror",

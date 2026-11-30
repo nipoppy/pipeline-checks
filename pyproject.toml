@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "nipoppy-pipeline-checks"
+name = "nipoppy-pipeline-tools"
 version = "0.0.1"
-description = "CLI and reusable GitHub workflows for validating Nipoppy pipeline config bundles"
+description = "Tools for Nipoppy pipeline config repos: validate, publish and pull pipeline bundles"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
@@ -22,10 +22,10 @@ test = ["pytest"]
 dev = ["prek", {include-group = "test"}]
 
 [project.scripts]
-nipoppy-pipeline-check = "nipoppy_pipeline_checks.cli:main"
+nipoppy-pipeline-tools = "nipoppy_pipeline_tools.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/nipoppy_pipeline_checks"]
+packages = ["src/nipoppy_pipeline_tools"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

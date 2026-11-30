@@ -5,10 +5,10 @@
 #
 #   jobs:
 #     e2e:
-#       uses: nipoppy/pipeline-checks/.github/workflows/e2e.yml@vX.Y.Z
+#       uses: nipoppy/pipeline-tools/.github/workflows/e2e.yml@vX.Y.Z
 #       with:
 #         bundles: pipelines/mriqc/24.0.2
-#         pipeline-checks-version: X.Y.Z
+#         pipeline-tools-version: X.Y.Z
 #
 # The VM's runner group must allow only this workflow (at the pinned ref) and
 # runner-heartbeat.yml; see infra/README.md.
@@ -27,10 +27,10 @@ on:
           separated by spaces or newlines.
         type: string
         required: true
-      pipeline-checks-version:
+      pipeline-tools-version:
         description: >-
-          nipoppy-pipeline-checks release on PyPI (e.g. 0.3.1), or a full commit
-          SHA on a branch or tag of nipoppy/pipeline-checks.
+          nipoppy-pipeline-tools release on PyPI (e.g. 0.3.1), or a full commit
+          SHA on a branch or tag of nipoppy/pipeline-tools.
         type: string
         required: true
       timeout-minutes:
@@ -61,7 +61,7 @@ jobs:
           COMMENT_ON_PR: ${{ github.event.issue.pull_request && 'true' || '' }}
           COMMENT_ASSOCIATION: ${{ github.event.comment.author_association }}
           BUNDLES: ${{ inputs.bundles }}
-          VERSION: ${{ inputs.pipeline-checks-version }}
+          VERSION: ${{ inputs.pipeline-tools-version }}
           TIMEOUT: ${{ inputs.timeout-minutes }}
         run: |
           set -euo pipefail
@@ -79,7 +79,7 @@ jobs:
           fi
 
           [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ||
-             $VERSION =~ ^[0-9a-f]{40}$ ]] || fail "invalid pipeline-checks-version: $VERSION"
+             $VERSION =~ ^[0-9a-f]{40}$ ]] || fail "invalid pipeline-tools-version: $VERSION"
           [[ $TIMEOUT =~ ^[0-9]+$ ]] && ((TIMEOUT >= 60 && TIMEOUT <= 4320)) ||
             fail "timeout-minutes must be between 60 and 4320"
           read -r -a bundles <<<"$(tr '\n' ' ' <<<"$BUNDLES")"
@@ -109,34 +109,34 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           path: base
           persist-credentials: false
-          sparse-checkout: .pipeline-checks/policy.yml
+          sparse-checkout: .pipeline-tools/policy.yml
           sparse-checkout-cone-mode: false
 
       - name: Assemble the config directory
         run: |
           set -euo pipefail
           mkdir -p input/config output
-          if [[ -f input/repo/.pipeline-checks/setup.yml ]]; then
-            cp input/repo/.pipeline-checks/setup.yml input/config/
+          if [[ -f input/repo/.pipeline-tools/setup.yml ]]; then
+            cp input/repo/.pipeline-tools/setup.yml input/config/
           fi
-          if [[ -f base/.pipeline-checks/policy.yml ]]; then
-            cp base/.pipeline-checks/policy.yml input/config/
+          if [[ -f base/.pipeline-tools/policy.yml ]]; then
+            cp base/.pipeline-tools/policy.yml input/config/
           fi
 
       - name: Run the end-to-end tier
         id: run
         env:
           BUNDLES: ${{ inputs.bundles }}
-          VERSION: ${{ inputs.pipeline-checks-version }}
+          VERSION: ${{ inputs.pipeline-tools-version }}
           TIMEOUT: ${{ inputs.timeout-minutes }}
         run: |
           set -uo pipefail
           read -r -a bundles <<<"$(tr '\n' ' ' <<<"$BUNDLES")"
           rc=0
           # Takes the host-wide lock, so only one end-to-end job runs at a time.
-          /usr/local/lib/pipeline-checks/submit.sh \
+          /usr/local/lib/pipeline-tools/submit.sh \
             --input input --output output \
-            --pipeline-checks "$VERSION" --timeout-minutes "$((TIMEOUT - 30))" \
+            --pipeline-tools "$VERSION" --timeout-minutes "$((TIMEOUT - 30))" \
             -- "${bundles[@]}" || rc=$?
           echo "exit-code=$rc" >>"$GITHUB_OUTPUT"
           exit "$rc"

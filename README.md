@@ -1,3 +1,3 @@
-# pipeline-checks
+# pipeline-tools
 
-CLI and reusable GitHub workflows for validating Nipoppy pipeline config bundles
+Tools for Nipoppy pipeline config repos: validate, publish and pull pipeline bundles.

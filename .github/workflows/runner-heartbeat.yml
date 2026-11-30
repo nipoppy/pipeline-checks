@@ -12,7 +12,7 @@
 #   on: {schedule: [{cron: "17 6 * * 1"}], workflow_dispatch: {}}
 #   jobs:
 #     heartbeat:
-#       uses: nipoppy/pipeline-checks/.github/workflows/runner-heartbeat.yml@vX.Y.Z
+#       uses: nipoppy/pipeline-tools/.github/workflows/runner-heartbeat.yml@vX.Y.Z
 #       permissions: {actions: read, issues: write}
 name: runner-heartbeat
 
@@ -41,7 +41,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Host self-test
-        run: cd / && sudo -n -u e2e-job /usr/local/lib/pipeline-checks/self-test.sh
+        run: cd / && sudo -n -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh
 
   watch:
     name: watch
@@ -90,7 +90,7 @@ jobs:
             exit 0
           fi
 
-          body="Heartbeat $RUN_URL: $result. See infra/README.md (Troubleshooting) in nipoppy/pipeline-checks."
+          body="Heartbeat $RUN_URL: $result. See infra/README.md (Troubleshooting) in nipoppy/pipeline-tools."
           if [[ -n $issue ]]; then
             gh issue comment "$issue" --repo "$REPO" --body "$body"
           else

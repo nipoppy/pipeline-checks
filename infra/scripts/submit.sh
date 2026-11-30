@@ -6,7 +6,7 @@
 # files: INPUT goes in as a tar on stdin, the outputs come back as a tar on
 # stdout and are unpacked into OUTPUT.
 #
-# Usage: submit.sh --input DIR --output DIR --pipeline-checks SPEC
+# Usage: submit.sh --input DIR --output DIR --pipeline-tools SPEC
 #                  --timeout-minutes N -- BUNDLE...
 # INPUT holds repo/ (the checkout) and optionally config/ (policy.yml, setup.yml).
 # Exit code: run-e2e.sh's, i.e. the CLI's (0 pass, 1 blocks, 2 error), 124 timeout.
@@ -19,7 +19,7 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --input) input=$2; shift 2 ;;
         --output) output=$2; shift 2 ;;
-        --pipeline-checks) spec=$2; shift 2 ;;
+        --pipeline-tools) spec=$2; shift 2 ;;
         --timeout-minutes) minutes=$2; shift 2 ;;
         --) shift; break ;;
         *) die "unknown argument: $1" ;;
@@ -29,7 +29,7 @@ bundles=("$@")
 
 [[ -d $input/repo ]] || die "--input must contain repo/"
 [[ -d $output ]] || die "--output must be an existing directory"
-valid_pipeline_checks_spec "$spec" || die "invalid --pipeline-checks: $spec"
+valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
 [[ ${#bundles[@]} -gt 0 ]] || die "no bundles given"
 for b in "${bundles[@]}"; do valid_bundle "$b" || die "invalid bundle: $b"; done
@@ -48,7 +48,7 @@ log "lock acquired"
 set +e
 tar -C "$input" -cf - . |
     sudo -n -u "$JOB_USER" "$PC_LIB/run-e2e.sh" \
-        --pipeline-checks "$spec" --timeout-minutes "$minutes" -- "${bundles[@]}" |
+        --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "${bundles[@]}" |
     tar -C "$output" -xf - --no-same-owner --no-same-permissions
 status=("${PIPESTATUS[@]}")
 set -e

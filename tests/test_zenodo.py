@@ -1,4 +1,4 @@
-"""Tests for nipoppy_pipeline_checks.zenodo, with Zenodo mocked by httpx."""
+"""Tests for nipoppy_pipeline_tools.zenodo, with Zenodo mocked by httpx."""
 
 import hashlib
 import time
@@ -7,7 +7,7 @@ import httpx
 import pytest
 from nipoppy.zenodo_api import ChecksumError, ZenodoAPIError
 
-from nipoppy_pipeline_checks.zenodo import (
+from nipoppy_pipeline_tools.zenodo import (
     PipelineKeywords,
     ZenodoClient,
     get_communities,

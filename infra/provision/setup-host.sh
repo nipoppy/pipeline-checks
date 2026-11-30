@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Provision or update the end-to-end runner VM. Runs as root on Ubuntu 26.04 LTS.
-# Idempotent: re-run it after pulling a new pipeline-checks version to update
+# Idempotent: re-run it after pulling a new pipeline-tools version to update
 # the host scripts. Runner registration is separate (install-runner.sh).
 #
 # Usage: setup-host.sh [--volume DEVICE]
-#   --volume  block device for /srv/pipeline-checks (e.g. /dev/vdb). Formatted
+#   --volume  block device for /srv/pipeline-tools (e.g. /dev/vdb). Formatted
 #             as ext4 only if it has no filesystem yet.
 set -euo pipefail
 infra=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
@@ -12,7 +12,7 @@ infra=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$infra/scripts/common.sh"
 require_user root
 
-VOLUME_MOUNT=/srv/pipeline-checks
+VOLUME_MOUNT=/srv/pipeline-tools
 LICENSES_SRC=$VOLUME_MOUNT/licenses
 
 volume=""
@@ -48,7 +48,7 @@ if [[ $(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || ec
     ! -e /etc/apparmor.d/apptainer ]]; then
     log "adding the AppArmor profile for Apptainer"
     cat >/etc/apparmor.d/apptainer <<'EOF'
-# Allow Apptainer to create unprivileged user namespaces (added by pipeline-checks).
+# Allow Apptainer to create unprivileged user namespaces (added by pipeline-tools).
 abi <abi/4.0>,
 include <tunables/global>
 profile apptainer /usr/libexec/apptainer/bin/starter{,-suid} flags=(unconfined) {
@@ -88,7 +88,7 @@ if [[ -n $volume ]]; then
     [[ -b $volume ]] || die "$volume isn't a block device"
     if ! blkid "$volume" >/dev/null; then
         log "formatting $volume"
-        mkfs.ext4 -q -L pipeline-checks "$volume"
+        mkfs.ext4 -q -L pipeline-tools "$volume"
     fi
     uuid=$(blkid -s UUID -o value "$volume")
     if ! grep -q "UUID=$uuid " /etc/fstab; then
@@ -137,9 +137,9 @@ for sub in "${!mounts[@]}"; do
 done
 
 # --- Configuration and scripts ----------------------------------------------------
-install -d -m 0755 /etc/pipeline-checks
-[[ -e /etc/pipeline-checks/host.conf ]] ||
-    install -m 0644 "$infra/config/host.conf.example" /etc/pipeline-checks/host.conf
+install -d -m 0755 /etc/pipeline-tools
+[[ -e /etc/pipeline-tools/host.conf ]] ||
+    install -m 0644 "$infra/config/host.conf.example" /etc/pipeline-tools/host.conf
 [[ -e $REGISTRY_ALLOWLIST ]] ||
     install -m 0644 "$infra/config/registry-allowlist.example" "$REGISTRY_ALLOWLIST"
 # shellcheck source=../scripts/common.sh
@@ -155,35 +155,35 @@ install -m 0755 -o root -g root "$infra/hooks/job-started.sh" "$infra/hooks/job-
 
 # Lock files, recreated at boot. Only runner users can open the end-to-end
 # lock, so a job's processes can't hold it.
-cat >/etc/tmpfiles.d/pipeline-checks.conf <<EOF
+cat >/etc/tmpfiles.d/pipeline-tools.conf <<EOF
 d $LOCK_DIR 0755 root root -
 f $LOCK_FILE 0640 root $RUNNERS_GROUP -
 z $LOCK_FILE 0640 root $RUNNERS_GROUP -
 f $CACHE_LOCK_FILE 0640 root $CACHE_USER -
 z $CACHE_LOCK_FILE 0640 root $CACHE_USER -
 EOF
-systemd-tmpfiles --create /etc/tmpfiles.d/pipeline-checks.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/pipeline-tools.conf
 
 tmp=$(mktemp)
 cat >"$tmp" <<EOF
-# Managed by pipeline-checks infra/provision/setup-host.sh. Do not edit.
+# Managed by pipeline-tools infra/provision/setup-host.sh. Do not edit.
 # Runner users hand jobs to the job user; the job user asks the cache user to
 # fill the caches. The scripts validate their arguments.
 %$RUNNERS_GROUP ALL=($JOB_USER) NOPASSWD: $PC_LIB/run-e2e.sh, $PC_LIB/job-cleanup.sh, $PC_LIB/self-test.sh
 $JOB_USER ALL=($CACHE_USER) NOPASSWD: $PC_LIB/cache-fetch.sh
 EOF
 visudo -cqf "$tmp" || die "generated sudoers file is invalid"
-install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/pipeline-checks
+install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/pipeline-tools
 rm -f -- "$tmp"
 
-cat >/etc/cron.d/pipeline-checks <<EOF
-# Managed by pipeline-checks infra/provision/setup-host.sh.
+cat >/etc/cron.d/pipeline-tools <<EOF
+# Managed by pipeline-tools infra/provision/setup-host.sh.
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-30 3 * * * root $PC_LIB/prune-caches.sh 2>&1 | systemd-cat -t pipeline-checks-prune
-0 4 * * 0 $CACHE_USER $PC_LIB/cache-fetch.sh templateflow-all 2>&1 | systemd-cat -t pipeline-checks-templateflow
+30 3 * * * root $PC_LIB/prune-caches.sh 2>&1 | systemd-cat -t pipeline-tools-prune
+0 4 * * 0 $CACHE_USER $PC_LIB/cache-fetch.sh templateflow-all 2>&1 | systemd-cat -t pipeline-tools-templateflow
 EOF
-chmod 0644 /etc/cron.d/pipeline-checks
+chmod 0644 /etc/cron.d/pipeline-tools
 
 # --- Tools for cache-fetch.sh -----------------------------------------------------
 log "installing cache tools: $TOOLS_REQUIREMENTS"

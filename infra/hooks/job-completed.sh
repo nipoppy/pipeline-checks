@@ -10,7 +10,7 @@
 # Best effort: failures are logged but don't change the job's result.
 set -uo pipefail
 # shellcheck source=../scripts/common.sh
-source /usr/local/lib/pipeline-checks/common.sh
+source /usr/local/lib/pipeline-tools/common.sh
 
 log "job completed: ${GITHUB_REPOSITORY:-?} run ${GITHUB_RUN_ID:-?}"
 

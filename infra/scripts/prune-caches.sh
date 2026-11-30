@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prune the persistent caches by size, least recently used first. Runs as root
-# from cron (/etc/cron.d/pipeline-checks). Skips the run if an end-to-end job is
+# from cron (/etc/cron.d/pipeline-tools). Skips the run if an end-to-end job is
 # running, so nothing is deleted under a job.
 #
 # - containers/*.sif: pruned to CONTAINERS_MAX_GB

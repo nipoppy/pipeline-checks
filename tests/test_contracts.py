@@ -8,19 +8,19 @@ import pytest
 from click.testing import CliRunner
 from pydantic import ValidationError
 
-from nipoppy_pipeline_checks import checks
-from nipoppy_pipeline_checks.bundle import (
+from nipoppy_pipeline_tools import checks
+from nipoppy_pipeline_tools.bundle import (
     Bundle,
     bundle_files,
     discover_bundles,
     resolve_reference,
 )
-from nipoppy_pipeline_checks.catalog import (
+from nipoppy_pipeline_tools.catalog import (
     CHECK_CATALOG,
     OVERRIDABLE_CHECK_IDS,
     SAFETY_CHECK_IDS,
 )
-from nipoppy_pipeline_checks.checks import (
+from nipoppy_pipeline_tools.checks import (
     TIER_MODULES,
     CheckContext,
     SkipTier,
@@ -28,15 +28,15 @@ from nipoppy_pipeline_checks.checks import (
     register_check,
     run_tier,
 )
-from nipoppy_pipeline_checks.cli import main
-from nipoppy_pipeline_checks.config import (
+from nipoppy_pipeline_tools.cli import main
+from nipoppy_pipeline_tools.config import (
     ChecksConfig,
     Exemption,
     Policy,
     Setup,
     load_config,
 )
-from nipoppy_pipeline_checks.findings import (
+from nipoppy_pipeline_tools.findings import (
     CRASH_CHECK_ID,
     BundleReport,
     Finding,
@@ -45,10 +45,10 @@ from nipoppy_pipeline_checks.findings import (
     Tier,
     TierStatus,
 )
-from nipoppy_pipeline_checks.images import is_allowed, normalize_image
-from nipoppy_pipeline_checks.schemas import ZenodoIdEntry, ZenodoIds
+from nipoppy_pipeline_tools.images import is_allowed, normalize_image
+from nipoppy_pipeline_tools.schemas import ZenodoIdEntry, ZenodoIds
 
-EXAMPLES = Path(__file__).parents[1] / "examples" / ".pipeline-checks"
+EXAMPLES = Path(__file__).parents[1] / "examples" / ".pipeline-tools"
 
 
 BUNDLE_PATH = "pipelines/processing/tool-1.0.0"
@@ -307,7 +307,7 @@ class TestRunner:
     @pytest.mark.parametrize("tier", list(TIER_MODULES))
     def test_complete_tiers_register_every_catalog_id(self, tier):
         module = importlib.import_module(
-            f"nipoppy_pipeline_checks.checks.{TIER_MODULES[tier]}"
+            f"nipoppy_pipeline_tools.checks.{TIER_MODULES[tier]}"
         )
         if not module.COMPLETE:
             pytest.skip(f"{tier.value} is not complete yet")
@@ -475,7 +475,7 @@ class TestZenodoIds:
 
 class TestMirrorLayout:
     def test_mirror_layout_keeps_bundle_separate(self):
-        from nipoppy_pipeline_checks.schemas import (
+        from nipoppy_pipeline_tools.schemas import (
             RECORD_FILENAME,
             files_dir,
             record_dir,
@@ -488,7 +488,7 @@ class TestMirrorLayout:
         assert strip_volatile_fields(record) == {"id": "2", "files": {}}
 
     def test_mirror_index_rejects_other_major_version(self, tmp_path):
-        from nipoppy_pipeline_checks.schemas import MirrorIndex
+        from nipoppy_pipeline_tools.schemas import MirrorIndex
 
         path = tmp_path / "index.json"
         path.write_text('{"schema_version": "2.0", "generated_at": "", "concepts": []}')
@@ -525,8 +525,8 @@ class TestCli:
         assert invoke("--repo-root", tmp_path, *args).exit_code == 2
 
     def test_cli_invalid_config_exits_2(self, bundle, tmp_path):
-        (tmp_path / ".pipeline-checks").mkdir()
-        (tmp_path / ".pipeline-checks" / "policy.yml").write_text("unknown_key: 1")
+        (tmp_path / ".pipeline-tools").mkdir()
+        (tmp_path / ".pipeline-tools" / "policy.yml").write_text("unknown_key: 1")
         assert invoke("--repo-root", tmp_path).exit_code == 2
 
     def test_cli_no_bundles_exits_2(self, tmp_path):
@@ -538,8 +538,8 @@ class TestCli:
         assert invoke("--repo-root", repo, bundle.path).exit_code == 2
 
     def test_cli_malformed_yaml_exits_2(self, bundle, tmp_path):
-        (tmp_path / ".pipeline-checks").mkdir()
-        (tmp_path / ".pipeline-checks" / "setup.yml").write_text("a: [unclosed")
+        (tmp_path / ".pipeline-tools").mkdir()
+        (tmp_path / ".pipeline-tools" / "setup.yml").write_text("a: [unclosed")
         assert invoke("--repo-root", tmp_path).exit_code == 2
 
     @pytest.mark.parametrize("option", ["--report", "--markdown"])
@@ -606,7 +606,7 @@ class TestBundles:
             resolve_reference(bundles[2], tmp_path, bundles, cli_reference="zenodo:1")
 
     def test_relative_path_rejects_outside_root(self, tmp_path):
-        from nipoppy_pipeline_checks.bundle import relative_path
+        from nipoppy_pipeline_tools.bundle import relative_path
 
         with pytest.raises(ValueError):
             relative_path(tmp_path.parent, tmp_path)
@@ -616,7 +616,7 @@ class TestBundles:
         assert (bundle.pipeline_name, bundle.pipeline_version) == ("", "")
 
     def test_reference_validation(self, tmp_path):
-        from nipoppy_pipeline_checks.config import PipelineSetup
+        from nipoppy_pipeline_tools.config import PipelineSetup
 
         for bad in ("/abs", "../out"):
             with pytest.raises(ValidationError):

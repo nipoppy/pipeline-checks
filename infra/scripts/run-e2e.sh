@@ -6,7 +6,7 @@
 # stdout: tar with report.json, logs/ and run-info.txt
 # stderr: progress and the CLI's own output
 #
-# Usage: run-e2e.sh --pipeline-checks SPEC --timeout-minutes N -- BUNDLE...
+# Usage: run-e2e.sh --pipeline-tools SPEC --timeout-minutes N -- BUNDLE...
 set -euo pipefail
 # shellcheck source=common.sh
 source "${BASH_SOURCE[0]%/*}/common.sh"
@@ -16,14 +16,14 @@ umask 077
 spec="" minutes=""
 while [[ $# -gt 0 ]]; do
     case $1 in
-        --pipeline-checks) spec=$2; shift 2 ;;
+        --pipeline-tools) spec=$2; shift 2 ;;
         --timeout-minutes) minutes=$2; shift 2 ;;
         --) shift; break ;;
         *) die "unknown argument: $1" ;;
     esac
 done
 bundles=("$@")
-valid_pipeline_checks_spec "$spec" || die "invalid --pipeline-checks: $spec"
+valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
 [[ ${#bundles[@]} -gt 0 ]] || die "no bundles given"
 for b in "${bundles[@]}"; do valid_bundle "$b" || die "invalid bundle: $b"; done
@@ -60,20 +60,20 @@ base_env=(
     "UV_PYTHON_PREFERENCE=only-system"
 )
 
-# --- Install the pinned pipeline-checks into a fresh venv ----------------------
+# --- Install the pinned pipeline-tools into a fresh venv ----------------------
 if [[ $spec =~ ^[0-9a-f]{40}$ ]]; then
     # Only commits reachable from a branch or tag of the upstream repo: GitHub
     # also serves fork commits by SHA through the upstream URL.
-    src=$job/pipeline-checks-src
+    src=$job/pipeline-tools-src
     env -i "${base_env[@]}" git clone --quiet --no-checkout --filter=blob:none \
-        "$PIPELINE_CHECKS_GIT_URL" "$src" >&2
+        "$PIPELINE_TOOLS_GIT_URL" "$src" >&2
     if [[ -z $(git -C "$src" for-each-ref --contains "$spec" refs/remotes refs/tags 2>/dev/null) ]]; then
-        die "commit $spec isn't on a branch or tag of $PIPELINE_CHECKS_GIT_URL"
+        die "commit $spec isn't on a branch or tag of $PIPELINE_TOOLS_GIT_URL"
     fi
     env -i "${base_env[@]}" git -C "$src" -c advice.detachedHead=false checkout --quiet "$spec" >&2
     install_spec=$src
 else
-    install_spec="$PIPELINE_CHECKS_PACKAGE==$spec"
+    install_spec="$PIPELINE_TOOLS_PACKAGE==$spec"
 fi
 env -i "${base_env[@]}" uv venv --quiet "$job/venv" >&2
 env -i "${base_env[@]}" uv pip install --quiet --python "$job/venv/bin/python" "$install_spec" >&2
@@ -94,7 +94,7 @@ run_env=(
     "APPTAINER_NO_HOME=1"
     "APPTAINER_NET=1"
     "APPTAINER_NETWORK=none"
-    "PIPELINE_CHECKS_CACHE_FETCH=sudo -n -u $CACHE_USER $PC_LIB/cache-fetch.sh"
+    "PIPELINE_TOOLS_CACHE_FETCH=sudo -n -u $CACHE_USER $PC_LIB/cache-fetch.sh"
 )
 
 started=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -103,7 +103,7 @@ set +e
 (
     cd "$job/input/repo"
     exec timeout --kill-after=300 "$((10#$minutes * 60))" \
-        env -i "${run_env[@]}" nipoppy-pipeline-check check "${bundles[@]}" \
+        env -i "${run_env[@]}" nipoppy-pipeline-tools check "${bundles[@]}" \
         --tiers end-to-end --repo-root . "${config_args[@]}" \
         --work-dir "$job/work" --report "$job/out/report.json"
 ) >&2
@@ -119,7 +119,7 @@ set -e
         -exec cp --parents -t "$job/out/logs" -- {} + 2>/dev/null || true
 )
 {
-    echo "pipeline_checks=$spec"
+    echo "pipeline_tools=$spec"
     echo "bundles=${bundles[*]}"
     echo "started=$started"
     echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"

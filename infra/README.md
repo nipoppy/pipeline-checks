@@ -15,7 +15,7 @@ Assumptions: Ubuntu 26.04 LTS, x86-64, 16 vCPU / 24–32 GB RAM (each runner and
 | `scripts/cache-fetch.sh` | The only way into the caches (images by digest, OpenNeuro, TemplateFlow) |
 | `scripts/prune-caches.sh` | Nightly cron: prunes caches by size, least recently used first |
 | `scripts/self-test.sh` | Host health check, run by the weekly heartbeat |
-| `config/` | Examples for `/etc/pipeline-checks/host.conf` and `registry-allowlist` |
+| `config/` | Examples for `/etc/pipeline-tools/host.conf` and `registry-allowlist` |
 
 Shell scripts rather than Ansible: there is one VM, the scripts can be re-run on the live VM to update it, and they are checked with `shellcheck`. cloud-init only bootstraps them.
 
@@ -26,14 +26,14 @@ Shell scripts rather than Ansible: there is one VM, the scripts can be re-run on
 | User | Runs | Can read | Can write |
 | --- | --- | --- | --- |
 | `e2e`, `e2e-lab` (group `e2e-runners`), one per registration | The runner service and the workflow steps (`actions/checkout`, `upload-artifact`, `submit.sh`) | Its own runner directory and credentials | Its own runner directory and `_work/` |
-| `e2e-job` | `nipoppy-pipeline-check`, Nipoppy, the Apptainer containers | The caches and license, read-only, under `/opt/pipeline-checks` | Only `/srv/pipeline-checks/jobs` |
+| `e2e-job` | `nipoppy-pipeline-tools`, Nipoppy, the Apptainer containers | The caches and license, read-only, under `/opt/pipeline-tools` | Only `/srv/pipeline-tools/jobs` |
 | `e2e-cache` | `cache-fetch.sh` (via sudo, arguments validated) | | The caches |
 
 How a job flows: `e2e.yml` checks out the repo as data, then `submit.sh` (runner user) takes the host-wide `flock` and pipes a tar of the checkout to `sudo -u e2e-job run-e2e.sh`. That script installs the pinned CLI from PyPI into a fresh venv and runs `check --tiers end-to-end`, then sends the report and logs back as a tar on stdout. The runner user and the job user share no files.
 
 Apptainer is the Ubuntu PPA's non-setuid build. Containers run in unprivileged user namespaces, with no `--fakeroot` (the job user has no subuid range). `run-e2e.sh` sets `APPTAINER_CONTAINALL`, `APPTAINER_CLEANENV`, `APPTAINER_NO_HOME`, `APPTAINER_NET=1` and `APPTAINER_NETWORK=none`. Apptainer reads these as flags on every call Nipoppy makes, so the pipeline gets no host environment, no home, no host `/tmp` and no network. The job user itself still has network access, for PyPI.
 
-`/opt/pipeline-checks/{licenses,templateflow,data,containers}` are read-only bind mounts (`/etc/fstab`) of directories on the volume. The job and the pipeline see the same paths as the host, so the `setup.yml` variables (e.g. `/opt/pipeline-checks/licenses/freesurfer.txt`) are valid for Nipoppy, which passes them to Apptainer as binds.
+`/opt/pipeline-tools/{licenses,templateflow,data,containers}` are read-only bind mounts (`/etc/fstab`) of directories on the volume. The job and the pipeline see the same paths as the host, so the `setup.yml` variables (e.g. `/opt/pipeline-tools/licenses/freesurfer.txt`) are valid for Nipoppy, which passes them to Apptainer as binds.
 
 Why not the alternatives:
 
@@ -62,16 +62,16 @@ The trusted code on the runner is restricted to the pinned `e2e.yml` and `runner
    - Create an Ubuntu 26.04 instance of the agreed flavour.
    - Create a 250 GB volume and attach it (usually `/dev/vdb`). Budget: TemplateFlow ~15 GB (all templates), container images 100 GB, OpenNeuro data 40 GB (single participants only), job scratch ~60 GB (one job at a time), 25 GB kept free; see `infra/config/host.conf.example`.
    - Use a security group that allows only SSH from admin addresses.
-2. Put `cloud-init/user-data.yaml` in the instance's user data, with `REPLACE_WITH_RELEASE_TAG` set to a pipeline-checks release tag. Or, on an existing VM, run as root:
+2. Put `cloud-init/user-data.yaml` in the instance's user data, with `REPLACE_WITH_RELEASE_TAG` set to a pipeline-tools release tag. Or, on an existing VM, run as root:
 
    ```console
-   git clone --branch <tag> https://github.com/nipoppy/pipeline-checks.git /usr/local/src/pipeline-checks
-   /usr/local/src/pipeline-checks/infra/provision/setup-host.sh --volume /dev/vdb
+   git clone --branch <tag> https://github.com/nipoppy/pipeline-tools.git /usr/local/src/pipeline-tools
+   /usr/local/src/pipeline-tools/infra/provision/setup-host.sh --volume /dev/vdb
    ```
 
    It never reformats a volume that already has a filesystem.
-3. Install the FreeSurfer license (see below), then edit `/etc/pipeline-checks/host.conf` and `registry-allowlist` if needed.
-4. Check the host: `sudo -u e2e-job /usr/local/lib/pipeline-checks/self-test.sh`.
+3. Install the FreeSurfer license (see below), then edit `/etc/pipeline-tools/host.conf` and `registry-allowlist` if needed.
+4. Check the host: `sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh`.
 
 ## Runner registration
 
@@ -80,13 +80,13 @@ Do this once per org: `nipoppy`, then the lab org. No GitHub admin credential is
 1. In the org's settings (Actions → Runner groups), create a runner group `e2e`:
    - **Allow public repositories**, since the repos are public.
    - **Selected repositories:** only the repos that run the tier.
-   - **Selected workflows:** only `nipoppy/pipeline-checks/.github/workflows/e2e.yml@refs/tags/<tag>` and `nipoppy/pipeline-checks/.github/workflows/runner-heartbeat.yml@refs/tags/<tag>`. Update the list when the pinned tag changes.
+   - **Selected workflows:** only `nipoppy/pipeline-tools/.github/workflows/e2e.yml@refs/tags/<tag>` and `nipoppy/pipeline-tools/.github/workflows/runner-heartbeat.yml@refs/tags/<tag>`. Update the list when the pinned tag changes.
 2. In the org's Actions settings, require approval for workflows from all outside collaborators' forks.
 3. Get a registration token: org → Runners → New runner, or `gh api -X POST orgs/<org>/actions/runners/registration-token`. It expires after an hour.
 4. Look up the latest runner version and the linux-x64 SHA-256 on <https://github.com/actions/runner/releases>. Then, as root:
 
    ```console
-   /usr/local/src/pipeline-checks/infra/provision/install-runner.sh \
+   /usr/local/src/pipeline-tools/infra/provision/install-runner.sh \
      --url https://github.com/nipoppy --name e2e-nipoppy --user e2e \
      --runner-version <X.Y.Z> --runner-sha256 <sha256>
    # paste the token at the prompt
@@ -94,33 +94,33 @@ Do this once per org: `nipoppy`, then the lab org. No GitHub admin credential is
 
    For the lab org, use `--url https://github.com/<lab-org> --name e2e-lab --user e2e-lab`.
 
-The runner gets the labels `self-hosted, Linux, X64, e2e` and the job hooks. It runs as `actions.runner.<org>.<name>.service`, restarts on failure and updates itself. To remove a runner, run `./config.sh remove --token <removal token>` as its user, in `/srv/pipeline-checks/runners/<name>`, and `./svc.sh uninstall` as root.
+The runner gets the labels `self-hosted, Linux, X64, e2e` and the job hooks. It runs as `actions.runner.<org>.<name>.service`, restarts on failure and updates itself. To remove a runner, run `./config.sh remove --token <removal token>` as its user, in `/srv/pipeline-tools/runners/<name>`, and `./svc.sh uninstall` as root.
 
 ## Caches
 
 | Job path (read-only) | Host path | Filled by | Pruned |
 | --- | --- | --- | --- |
-| `/opt/pipeline-checks/containers/<sha256>.sif` | `/srv/pipeline-checks/cache/containers` | `cache-fetch.sh image docker://…@sha256:…` | to `CONTAINERS_MAX_GB` |
-| `/opt/pipeline-checks/data/openneuro/<id>/<version>` | `/srv/pipeline-checks/cache/data` | `cache-fetch.sh openneuro <id> <version> <participant> [<session>]` | to `DATA_MAX_GB` |
-| `/opt/pipeline-checks/templateflow` | `/srv/pipeline-checks/cache/templateflow` | `cache-fetch.sh templateflow <name>`, plus `TEMPLATEFLOW_PREFETCH` at setup | never |
-| `/opt/pipeline-checks/licenses/freesurfer.txt` | `/srv/pipeline-checks/licenses` | an admin, by hand | never |
+| `/opt/pipeline-tools/containers/<sha256>.sif` | `/srv/pipeline-tools/cache/containers` | `cache-fetch.sh image docker://…@sha256:…` | to `CONTAINERS_MAX_GB` |
+| `/opt/pipeline-tools/data/openneuro/<id>/<version>` | `/srv/pipeline-tools/cache/data` | `cache-fetch.sh openneuro <id> <version> <participant> [<session>]` | to `DATA_MAX_GB` |
+| `/opt/pipeline-tools/templateflow` | `/srv/pipeline-tools/cache/templateflow` | `cache-fetch.sh templateflow <name>`, plus `TEMPLATEFLOW_PREFETCH` at setup | never |
+| `/opt/pipeline-tools/licenses/freesurfer.txt` | `/srv/pipeline-tools/licenses` | an admin, by hand | never |
 
-The CLI calls `$PIPELINE_CHECKS_CACHE_FETCH <kind> <args>`, which runs `cache-fetch.sh` as `e2e-cache`, and reads the printed path. Images must be pinned by digest and come from a registry in `/etc/pipeline-checks/registry-allowlist`. Every call refreshes the entry's "last used" time. The nightly prune (03:30, `journalctl -t pipeline-checks-prune`) works like this:
+The CLI calls `$PIPELINE_TOOLS_CACHE_FETCH <kind> <args>`, which runs `cache-fetch.sh` as `e2e-cache`, and reads the printed path. Images must be pinned by digest and come from a registry in `/etc/pipeline-tools/registry-allowlist`. Every call refreshes the entry's "last used" time. The nightly prune (03:30, `journalctl -t pipeline-tools-prune`) works like this:
 
 - It deletes the least recently used entries until each cache is under its limit.
 - It skips the night if a job is running.
 - It also kills leftover `e2e-job` processes.
 
-To clear a cache by hand, wait until no job runs and `rm -rf` the entries under `/srv/pipeline-checks/cache/...`.
+To clear a cache by hand, wait until no job runs and `rm -rf` the entries under `/srv/pipeline-tools/cache/...`.
 
 ## Rotating the FreeSurfer license
 
 It is the only secret, and it is never in GitHub. Only `e2e-job` and root can read it.
 
 ```console
-install -m 0640 -o root -g e2e-job /path/to/new/license.txt /srv/pipeline-checks/licenses/freesurfer.txt
+install -m 0640 -o root -g e2e-job /path/to/new/license.txt /srv/pipeline-tools/licenses/freesurfer.txt
 shred -u /path/to/new/license.txt
-sudo -u e2e-job /usr/local/lib/pipeline-checks/self-test.sh
+sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh
 ```
 
 ## Updating and rebuilding
@@ -128,12 +128,12 @@ sudo -u e2e-job /usr/local/lib/pipeline-checks/self-test.sh
 - **Update the host scripts:**
 
   ```console
-  git -C /usr/local/src/pipeline-checks fetch --tags
-  git -C /usr/local/src/pipeline-checks checkout <tag>
+  git -C /usr/local/src/pipeline-tools fetch --tags
+  git -C /usr/local/src/pipeline-tools checkout <tag>
   ```
 
   Then re-run `setup-host.sh`. It reinstalls the scripts and hooks and restarts the runner services.
-- **Rebuild the VM:** create a new instance from the same user data and attach the existing volume. The caches, license and runner registrations (`/srv/pipeline-checks/runners`) are on the volume. Re-run `install-runner.sh` with the same arguments: it only reinstalls the services. If the volume is lost, register again with new tokens and delete the old offline runners in the org settings.
+- **Rebuild the VM:** create a new instance from the same user data and attach the existing volume. The caches, license and runner registrations (`/srv/pipeline-tools/runners`) are on the volume. Re-run `install-runner.sh` with the same arguments: it only reinstalls the services. If the volume is lost, register again with new tokens and delete the old offline runners in the org settings.
 
 ## Heartbeat
 
@@ -148,13 +148,13 @@ This uses only the job's `GITHUB_TOKEN`, because listing org runners would need 
 
 | Symptom | Check |
 | --- | --- |
-| Runner offline | `systemctl status 'actions.runner.*'`, `journalctl -u 'actions.runner.*'`, runner logs in `/srv/pipeline-checks/runners/<name>/_diag/` |
-| Job waits a long time | Another end-to-end job holds the lock: `lslocks \| grep pipeline-checks`. The wait counts towards the job's `timeout-minutes` |
+| Runner offline | `systemctl status 'actions.runner.*'`, `journalctl -u 'actions.runner.*'`, runner logs in `/srv/pipeline-tools/runners/<name>/_diag/` |
+| Job waits a long time | Another end-to-end job holds the lock: `lslocks \| grep pipeline-tools`. The wait counts towards the job's `timeout-minutes` |
 | `apptainer` fails with user-namespace errors | `sysctl kernel.apparmor_restrict_unprivileged_userns` and `/etc/apparmor.d/apptainer`, then re-run `setup-host.sh` |
 | `--network none` refused | The Apptainer version must allow it for unprivileged users. Run the self-test |
-| Image not allowed | Add the registry prefix to `/etc/pipeline-checks/registry-allowlist` once `policy.yml` allows it |
-| Disk full | `df -h /srv/pipeline-checks`, lower `*_MAX_GB` in `host.conf`, run `prune-caches.sh` as root |
-| A job left files or processes behind | The next job, hook or nightly prune removes them. By hand: run `sudo -u e2e-job /usr/local/lib/pipeline-checks/job-cleanup.sh` while holding the lock (`flock /run/lock/pipeline-checks/e2e.lock …` as root) |
+| Image not allowed | Add the registry prefix to `/etc/pipeline-tools/registry-allowlist` once `policy.yml` allows it |
+| Disk full | `df -h /srv/pipeline-tools`, lower `*_MAX_GB` in `host.conf`, run `prune-caches.sh` as root |
+| A job left files or processes behind | The next job, hook or nightly prune removes them. By hand: run `sudo -u e2e-job /usr/local/lib/pipeline-tools/job-cleanup.sh` while holding the lock (`flock /run/lock/pipeline-tools/e2e.lock …` as root) |
 | Hook logs | In the job log ("Set up runner" / "Complete runner" steps) |
 
 ## To verify on the real VM

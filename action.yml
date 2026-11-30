@@ -1,8 +1,8 @@
-# Composite action: install nipoppy-pipeline-checks in its own virtual
-# environment, run `nipoppy-pipeline-check check`, and publish the Markdown
+# Composite action: install nipoppy-pipeline-tools in its own virtual
+# environment, run `nipoppy-pipeline-tools check`, and publish the Markdown
 # summary to the job summary.
 #
-#   - uses: nipoppy/pipeline-checks@vX.Y.Z
+#   - uses: nipoppy/pipeline-tools@vX.Y.Z
 #     with:
 #       version: X.Y.Z
 #       changed-since: ${{ github.event.pull_request.base.sha }}
@@ -14,8 +14,8 @@ description: Validate Nipoppy pipeline config bundles and summarize the result.
 inputs:
   version:
     description: >-
-      nipoppy-pipeline-checks release on PyPI (e.g. 0.3.1), or a full commit SHA
-      of nipoppy/pipeline-checks.
+      nipoppy-pipeline-tools release on PyPI (e.g. 0.3.1), or a full commit SHA
+      of nipoppy/pipeline-tools.
     required: true
   nipoppy-version:
     description: >-
@@ -29,7 +29,7 @@ inputs:
     description: Bundle directories separated by spaces or newlines. Default is all discovered bundles.
     default: ""
   config-dir:
-    description: Directory with policy.yml and setup.yml. Default is .pipeline-checks in the repo root.
+    description: Directory with policy.yml and setup.yml. Default is .pipeline-tools in the repo root.
     default: ""
   changed-since:
     description: Git ref; only check bundles changed since it. Empty checks every bundle.
@@ -39,10 +39,10 @@ inputs:
     default: .
   report-path:
     description: Where to write the JSON report, relative to the workspace.
-    default: pipeline-checks-report.json
+    default: pipeline-tools-report.json
   markdown-path:
     description: Where to write the Markdown summary, relative to the workspace.
-    default: pipeline-checks-report.md
+    default: pipeline-tools-report.md
 outputs:
   exit-code:
     description: The CLI's exit code (0 nothing blocks, 1 something blocks, 2 error).
@@ -62,15 +62,15 @@ runs:
       env:
         VERSION: ${{ inputs.version }}
         NIPOPPY_VERSION: ${{ inputs.nipoppy-version }}
-        VENV: ${{ runner.temp }}/pipeline-checks-venv
+        VENV: ${{ runner.temp }}/pipeline-tools-venv
       run: |
         set -euo pipefail
         fail() { echo "::error::$*"; exit 2; }
         version_re='^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$'
         if [[ $VERSION =~ $version_re ]]; then
-          spec="nipoppy-pipeline-checks==$VERSION"
+          spec="nipoppy-pipeline-tools==$VERSION"
         elif [[ $VERSION =~ ^[0-9a-f]{40}$ ]]; then
-          spec="nipoppy-pipeline-checks @ git+https://github.com/nipoppy/pipeline-checks@$VERSION"
+          spec="nipoppy-pipeline-tools @ git+https://github.com/nipoppy/pipeline-tools@$VERSION"
         else
           fail "invalid version: $VERSION"
         fi
@@ -106,7 +106,7 @@ runs:
         [[ -z $CHANGED_SINCE ]] || args+=(--changed-since "$CHANGED_SINCE")
         read -r -a bundles <<<"$(tr '\n' ' ' <<<"$BUNDLES")"
         rc=0
-        "$VENV/bin/nipoppy-pipeline-check" "${args[@]}" -- "${bundles[@]}" || rc=$?
+        "$VENV/bin/nipoppy-pipeline-tools" "${args[@]}" -- "${bundles[@]}" || rc=$?
         if [[ -f $MARKDOWN_PATH ]]; then
           cat "$MARKDOWN_PATH" >>"$GITHUB_STEP_SUMMARY"
         fi

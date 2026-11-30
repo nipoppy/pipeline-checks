@@ -1,0 +1,376 @@
+"""Fetch inputs, build a Nipoppy study and run a bundle's steps for real.
+
+The study is a fresh Nipoppy study whose ``bids`` directory is a symlink to the
+read-only dataset root. Nipoppy only reads it: its outputs, tables and working
+files are written inside the study. The cached container image is used by
+setting ``CONTAINER_INFO.FILE`` in the study's installed copy of the bundle.
+Nipoppy runs as a subprocess (its CLI), so a crash or timeout is contained.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from nipoppy.env import PipelineTypeEnum
+from nipoppy.tabular.processing_status import ProcessingStatusTable
+from nipoppy.utils.utils import load_json
+from nipoppy.workflows.dataset_init import InitWorkflow
+from nipoppy.workflows.pipeline_store.install import PipelineInstallWorkflow
+from nipoppy.workflows.processing_runner import ProcessingRunner
+
+from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
+from nipoppy_pipeline_tools.checks.simulation.study import (
+    describe,
+    executable,
+    quiet_nipoppy,
+    set_variables,
+)
+from nipoppy_pipeline_tools.config import EndToEndSetup
+
+CACHE_FETCH_ENV = "PIPELINE_TOOLS_CACHE_FETCH"
+END_TO_END_DIRNAME = "end_to_end"
+LOGS_DIRNAME = "logs"
+# Seconds between SIGTERM and SIGKILL when a step times out.
+TERMINATE_GRACE_SECONDS = 30
+POLL_SECONDS = 0.2
+TIMEOUT_EXIT_CODE = 124
+STATUS_SUCCESS = ProcessingStatusTable.status_success
+# Keeps Nipoppy's console output from being wrapped, which could split text
+# such as ``[[NAME]]`` across lines.
+LOG_COLUMNS = "10000"
+
+_HPC_TIME = re.compile(r"^(?:(?P<days>\d+)-)?(?P<rest>\d+(?::\d+){0,2})$")
+
+
+class FetchError(Exception):
+    """The cache-fetch command failed or printed no usable path."""
+
+
+@dataclass
+class ProcessRun:
+    """Outcome of one subprocess. ``exit_code`` is 124 if it timed out."""
+
+    exit_code: int
+    runtime_seconds: float
+    peak_memory_mb: float
+    timed_out: bool
+    log: Path
+
+
+@dataclass
+class StepInfo:
+    """What the checks need to know about one step of the installed bundle.
+
+    ``tracker_paths`` are the tracker's paths for the configured participant
+    and session, None if the step has no tracker.
+    """
+
+    name: str
+    invocation_file: str | None = None
+    tracker_paths: list[str] | None = None
+    hpc_time_seconds: float | None = None
+
+
+@dataclass
+class Study:
+    """The study created for the run."""
+
+    root: Path
+    bundle_dir: Path
+    output_dir: Path
+    fpath_processing_status: Path
+    steps: dict[str, StepInfo]
+
+
+@dataclass
+class Execution:
+    """Everything the end-to-end run produced, shared by the tier's checks.
+
+    ``error`` is set if the run couldn't start (fetch, study or step
+    selection). ``blocked`` is set if a simulation failed, so nothing ran for
+    real. ``tracker`` maps steps with a tracker to their status, or to a message
+    if the status couldn't be read. ``untracked`` is None if it couldn't be
+    computed (no step has a tracker).
+    """
+
+    work_dir: Path
+    log_dir: Path
+    extras: dict[str, Any]
+    error: str | None = None
+    blocked: bool = False
+    steps: dict[str, StepInfo] = field(default_factory=dict)
+    simulations: dict[str, ProcessRun] = field(default_factory=dict)
+    runs: dict[str, ProcessRun] = field(default_factory=dict)
+    tracker: dict[str, str] = field(default_factory=dict)
+    untracked: list[str] | None = None
+
+    def relative_log(self, run: ProcessRun) -> str:
+        """Return the log path relative to the work directory."""
+        return run.log.relative_to(self.work_dir).as_posix()
+
+
+def cache_fetch(*args: str) -> Path:
+    """Run the cache-fetch command with ``args`` and return the path it prints.
+
+    Raises FetchError if the command fails or the path doesn't exist.
+    """
+    command = shlex.split(os.environ[CACHE_FETCH_ENV]) + list(args)
+    what = " ".join(args[:2])
+    try:
+        process = subprocess.run(command, capture_output=True, text=True)
+    except OSError as error:
+        raise FetchError(f"{what}: {describe(error)}") from error
+    lines = process.stdout.strip().splitlines()
+    if process.returncode != 0 or not lines:
+        detail = (process.stderr.strip().splitlines() or ["no output"])[-1]
+        raise FetchError(f"{what} failed ({process.returncode}): {detail}")
+    path = Path(lines[-1].strip())
+    if not path.exists():
+        raise FetchError(f"{what} printed {path}, which doesn't exist.")
+    return path
+
+
+def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun:
+    """Run ``args`` with output in ``log``; kill its process group at the timeout.
+
+    Peak memory is the child's own ``ru_maxrss`` from ``wait4``.
+    """
+    log.parent.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, "COLUMNS": LOG_COLUMNS, "NO_COLOR": "1"}
+    start = time.monotonic()
+    timed_out = False
+    with log.open("wb") as handle:
+        process = subprocess.Popen(
+            args,
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            env=env,
+            start_new_session=True,
+        )
+        while True:
+            pid, status, usage = os.wait4(process.pid, os.WNOHANG)
+            if pid:
+                break
+            if time.monotonic() - start > timeout_seconds:
+                timed_out = True
+                status, usage = _terminate(process)
+                break
+            time.sleep(POLL_SECONDS)
+    process.returncode = 0  # already reaped by wait4
+    exit_code = TIMEOUT_EXIT_CODE if timed_out else os.waitstatus_to_exitcode(status)
+    return ProcessRun(
+        exit_code=exit_code,
+        runtime_seconds=round(time.monotonic() - start, 3),
+        peak_memory_mb=round(usage.ru_maxrss / 1024, 1),  # kilobytes on Linux
+        timed_out=timed_out,
+        log=log,
+    )
+
+
+def _terminate(process: subprocess.Popen) -> tuple[int, Any]:
+    """Stop the process group: SIGTERM, then SIGKILL after a grace period."""
+    for sig, grace in ((signal.SIGTERM, TERMINATE_GRACE_SECONDS), (signal.SIGKILL, 0)):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            pass
+        start = time.monotonic()
+        while True:
+            pid, status, usage = os.wait4(process.pid, os.WNOHANG)
+            if pid:
+                return status, usage
+            if time.monotonic() - start >= grace:
+                break
+            time.sleep(POLL_SECONDS)
+    _, status, usage = os.wait4(process.pid, 0)
+    return status, usage
+
+
+def nipoppy_args(
+    command: str, study_root: Path, bundle: Bundle, step: str, *extra: str
+) -> list[str]:
+    """Return a Nipoppy CLI command line for ``bundle``'s ``step``."""
+    return [
+        executable("nipoppy"),
+        command,
+        "--study",
+        str(study_root),
+        "--pipeline",
+        bundle.pipeline_name,
+        "--pipeline-version",
+        bundle.pipeline_version,
+        "--pipeline-step",
+        step,
+        *extra,
+    ]
+
+
+def participant_args(setup: EndToEndSetup) -> list[str]:
+    """Return the participant and session options of the configured run."""
+    args = ["--participant-id", setup.participant_id]
+    if setup.session_id is not None:
+        args += ["--session-id", setup.session_id]
+    return args
+
+
+def create_study(
+    bundle: Bundle,
+    setup: EndToEndSetup,
+    variables: dict[str, str],
+    dataset_root: Path,
+    sif: Path,
+    study_root: Path,
+) -> Study:
+    """Create a study at ``study_root`` with ``bundle`` installed.
+
+    An existing ``study_root`` is replaced. ``bids`` is a symlink to
+    ``dataset_root`` and the installed ``config.json`` gets ``sif`` as its
+    container file. Raises whatever Nipoppy raises.
+    """
+    if study_root.is_symlink() or study_root.is_file():
+        study_root.unlink()
+    elif study_root.exists():
+        shutil.rmtree(study_root)
+    with quiet_nipoppy():
+        init = InitWorkflow(dpath_root=study_root, bids_source=dataset_root)
+        init.run()
+        layout = init.study.layout
+        PipelineInstallWorkflow(
+            dpath_root=study_root, source=bundle.path, skip_container=True
+        ).run()
+        set_variables(layout.fpath_config, [bundle.path], lambda *_: variables)
+        bundle_dir = layout.get_dpath_pipeline_bundle(
+            PipelineTypeEnum.PROCESSING, bundle.pipeline_name, bundle.pipeline_version
+        )
+        _set_container_file(bundle_dir / CONFIG_FILENAME, sif)
+        return Study(
+            root=study_root,
+            bundle_dir=bundle_dir,
+            output_dir=layout.get_dpath_pipeline_output(
+                bundle.pipeline_name, bundle.pipeline_version
+            ),
+            fpath_processing_status=layout.fpath_processing_status,
+            steps=read_steps(study_root, bundle, bundle_dir, setup),
+        )
+
+
+def _set_container_file(fpath_config: Path, sif: Path) -> None:
+    config = load_json(fpath_config, allow_json5=True)
+    config.setdefault("CONTAINER_INFO", {})["FILE"] = str(sif)
+    fpath_config.write_text(json.dumps(config, indent=2) + "\n")
+
+
+def read_steps(
+    study_root: Path, bundle: Bundle, bundle_dir: Path, setup: EndToEndSetup
+) -> dict[str, StepInfo]:
+    """Return info on every step of the installed bundle that has a command."""
+    infos = {}
+    for step in _runner(study_root, bundle).pipeline_config.STEPS:
+        if step.DESCRIPTOR_FILE is None and step.INVOCATION_FILE is None:
+            continue
+        runner = _runner(study_root, bundle, step.NAME)
+        info = StepInfo(step.NAME, invocation_file=step.INVOCATION_FILE)
+        if step.TRACKER_CONFIG_FILE is not None:
+            tracker = runner.process_template_json(
+                runner.tracker_config.model_dump(mode="json"),
+                participant_id=setup.participant_id,
+                session_id=setup.session_id or "*",
+            )
+            info.tracker_paths = [str(p) for p in tracker["PATHS"]]
+        if step.HPC_CONFIG_FILE is not None:
+            hpc = load_json(bundle_dir / step.HPC_CONFIG_FILE, allow_json5=True)
+            info.hpc_time_seconds = parse_hpc_time(hpc.get("TIME"))
+        infos[step.NAME] = info
+    return infos
+
+
+def _runner(study_root: Path, bundle: Bundle, step: str | None = None):
+    return ProcessingRunner(
+        dpath_root=study_root,
+        pipeline_name=bundle.pipeline_name,
+        pipeline_version=bundle.pipeline_version,
+        pipeline_step=step,
+        simulate=True,
+    )
+
+
+def parse_hpc_time(value: Any) -> float | None:
+    """Return seconds for a Slurm-style time limit, or None if not understood.
+
+    Accepts ``minutes``, ``minutes:seconds``, ``hours:minutes:seconds`` and,
+    with a ``days-`` prefix, ``days-hours``, ``days-hours:minutes`` and
+    ``days-hours:minutes:seconds``.
+    """
+    if isinstance(value, bool) or not isinstance(value, str | int):
+        return None
+    match = _HPC_TIME.match(str(value).strip())
+    if match is None:
+        return None
+    numbers = [int(n) for n in match.group("rest").split(":")]
+    if match.group("days") is None:
+        units = {1: [60], 2: [60, 1], 3: [3600, 60, 1]}[len(numbers)]
+        total = 0
+    else:
+        units = [3600, 60, 1][: len(numbers)]
+        total = int(match.group("days")) * 86400
+    return float(total + sum(n * u for n, u in zip(numbers, units, strict=True)))
+
+
+def merge_invocation(fpath: Path, overrides: dict[str, Any]) -> Callable[[], None]:
+    """Merge ``overrides`` into the invocation file; return a function undoing it."""
+    original = fpath.read_bytes()
+    data = load_json(fpath, allow_json5=True)
+    data.update(overrides)
+    fpath.write_text(json.dumps(data, indent=2) + "\n")
+    return lambda: fpath.write_bytes(original)
+
+
+def read_status(study: Study, bundle: Bundle, step: str, setup: EndToEndSetup) -> str:
+    """Return the tracker status of ``step`` for the configured participant."""
+    if not study.fpath_processing_status.exists():
+        return "no processing status file was written"
+    table = ProcessingStatusTable.load(study.fpath_processing_status)
+    mask = (
+        (table[table.col_pipeline_name] == bundle.pipeline_name)
+        & (table[table.col_pipeline_version] == bundle.pipeline_version)
+        & (table[table.col_pipeline_step] == step)
+        & (
+            table[table.col_participant_id].astype(str).str.removeprefix("sub-")
+            == setup.participant_id.removeprefix("sub-")
+        )
+    )
+    if setup.session_id is not None:
+        sessions = table[table.col_session_id].astype(str).str.removeprefix("ses-")
+        mask &= sessions == setup.session_id.removeprefix("ses-")
+    statuses = sorted(set(table.loc[mask, table.col_status]))
+    return ", ".join(statuses) if statuses else "no status recorded"
+
+
+def untracked_files(output_dir: Path, tracked_paths: list[str]) -> list[str]:
+    """Return files under ``output_dir`` not covered by ``tracked_paths``.
+
+    A path is a glob relative to ``output_dir``; a directory covers its files.
+    """
+    covered: set[Path] = set()
+    for pattern in tracked_paths:
+        for match in output_dir.glob(pattern):
+            covered.add(match)
+            if match.is_dir():
+                covered.update(match.rglob("*"))
+    return sorted(
+        p.relative_to(output_dir).as_posix()
+        for p in output_dir.rglob("*")
+        if (p.is_file() or p.is_symlink()) and p not in covered
+    )

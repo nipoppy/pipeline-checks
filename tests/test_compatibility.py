@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from nipoppy_pipeline_checks.bundle import Bundle
-from nipoppy_pipeline_checks.catalog import CHECK_CATALOG
-from nipoppy_pipeline_checks.checks import REGISTRY, CheckContext, run_tier
-from nipoppy_pipeline_checks.checks import compatibility as compat
-from nipoppy_pipeline_checks.checks.compatibility import deprecated, nipoppy_warnings
-from nipoppy_pipeline_checks.config import ChecksConfig
-from nipoppy_pipeline_checks.findings import Severity, Tier, TierStatus
+from nipoppy_pipeline_tools.bundle import Bundle
+from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
+from nipoppy_pipeline_tools.checks import REGISTRY, CheckContext, run_tier
+from nipoppy_pipeline_tools.checks import compatibility as compat
+from nipoppy_pipeline_tools.checks.compatibility import deprecated, nipoppy_warnings
+from nipoppy_pipeline_tools.config import ChecksConfig
+from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
 
 DATA = Path(__file__).parent / "data" / "simulation" / "tool-1.0.0"
 
