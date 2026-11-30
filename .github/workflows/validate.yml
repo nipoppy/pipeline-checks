@@ -41,7 +41,7 @@ on:
         type: string
         default: static,simulation
       config-dir:
-        description: "Directory with policy.yml and setup.yml. Default: .pipeline-tools in the repo root."
+        description: "Directory with policy.yml and setup.yml. Default: .nipoppy-pipeline-tools in the repo root."
         type: string
         default: ""
       upcoming-nipoppy-version:

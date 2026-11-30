@@ -25,7 +25,7 @@ inputs:
     description: "Pipeline directories separated by spaces or newlines. Default: every pipeline matched by pipeline_globs in setup.yml."
     default: ""
   config-dir:
-    description: "Directory with policy.yml and setup.yml. Default: .pipeline-tools in the repo root."
+    description: "Directory with policy.yml and setup.yml. Default: .nipoppy-pipeline-tools in the repo root."
     default: ""
   changed-since:
     description: "Git ref, e.g. the pull request's base SHA. If set, only pipelines with files changed since it are checked, or every pipeline if a file in config-dir changed. Default: check every pipeline."

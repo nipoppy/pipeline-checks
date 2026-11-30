@@ -245,8 +245,10 @@ class TestChangedSince:
         assert reported_paths(report) == ["pipelines/processing/a-1.0.0"]
 
     def test_config_change_checks_every_pipeline(self, repo, tmp_path):
-        (repo / ".pipeline-tools").mkdir(exist_ok=True)
-        (repo / ".pipeline-tools" / "setup.yml").write_text("e2e_defaults: {}\n")
+        (repo / ".nipoppy-pipeline-tools").mkdir(exist_ok=True)
+        (repo / ".nipoppy-pipeline-tools" / "setup.yml").write_text(
+            "e2e_defaults: {}\n"
+        )
         git(repo, "add", ".")
         git(repo, "commit", "-q", "-m", "change setup")
         report = tmp_path / "r.json"

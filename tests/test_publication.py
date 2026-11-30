@@ -377,8 +377,8 @@ class TestPublish:
         assert FakeUpload.calls == []
 
     def test_end_to_end_required(self, publish, repo, tmp_path):
-        (repo / ".pipeline-tools").mkdir()
-        (repo / ".pipeline-tools" / "policy.yml").write_text(
+        (repo / ".nipoppy-pipeline-tools").mkdir()
+        (repo / ".nipoppy-pipeline-tools" / "policy.yml").write_text(
             "required_tiers: [static, simulation, end-to-end]\n"
         )
         vcs(repo, "add", ".")

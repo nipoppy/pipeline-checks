@@ -79,8 +79,8 @@ If a pipeline's record has been updated on Zenodo (e.g. by a community admin), i
 ## Configuration
 
 Configuration is possible via two optional configuration files.
-They are expected in `.pipeline-tools/` at the repo root.
-See example files in [`examples/.pipeline-tools/`](examples/.pipeline-tools/).
+They are expected in `.nipoppy-pipeline-tools/` at the repo root.
+See example files in [`examples/.nipoppy-pipeline-tools/`](examples/.nipoppy-pipeline-tools/).
 
 - **`policy.yml`** decides what passes: allowed image registries, severity changes for convention checks, safety exemptions, and the tiers required before publishing.
 - **`setup.yml`** holds what the checks need to run: where the pipelines are, pipeline variable values, and the end-to-end test data per pipeline.

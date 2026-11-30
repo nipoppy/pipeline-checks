@@ -103,18 +103,18 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           path: base
           persist-credentials: false
-          sparse-checkout: .pipeline-tools/policy.yml
+          sparse-checkout: .nipoppy-pipeline-tools/policy.yml
           sparse-checkout-cone-mode: false
 
       - name: Assemble the config directory
         run: |
           set -euo pipefail
           mkdir -p input/config output
-          if [[ -f input/repo/.pipeline-tools/setup.yml ]]; then
-            cp input/repo/.pipeline-tools/setup.yml input/config/
+          if [[ -f input/repo/.nipoppy-pipeline-tools/setup.yml ]]; then
+            cp input/repo/.nipoppy-pipeline-tools/setup.yml input/config/
           fi
-          if [[ -f base/.pipeline-tools/policy.yml ]]; then
-            cp base/.pipeline-tools/policy.yml input/config/
+          if [[ -f base/.nipoppy-pipeline-tools/policy.yml ]]; then
+            cp base/.nipoppy-pipeline-tools/policy.yml input/config/
           fi
 
       - name: Run the end-to-end tier

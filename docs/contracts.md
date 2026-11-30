@@ -6,7 +6,7 @@ These are the interfaces and file formats the package is built on. Change them h
 | --- | --- | --- |
 | Tiers, findings, tier results, JSON report, tier output keys | `src/nipoppy_pipeline_tools/findings.py` | every tier, the publication gate, CI summaries |
 | Check IDs, tiers, default severities, policy sets | `src/nipoppy_pipeline_tools/catalog.py` | all checks, reviewers |
-| `.pipeline-tools/policy.yml` and `setup.yml` | `src/nipoppy_pipeline_tools/config.py`, `examples/.pipeline-tools/` | every repo |
+| `.nipoppy-pipeline-tools/policy.yml` and `setup.yml` | `src/nipoppy_pipeline_tools/config.py`, `examples/.nipoppy-pipeline-tools/` | every repo |
 | Check registry, policy, tier runner | `src/nipoppy_pipeline_tools/checks/__init__.py` | all checks |
 | Image normalization and allowlist matching | `src/nipoppy_pipeline_tools/images.py` | `static/safety/image-registry`, `simulation/image-digest` |
 | Pipeline discovery, paths, hash, reference resolution | `src/nipoppy_pipeline_tools/bundle.py` | CLI, gates, sync |
@@ -49,7 +49,7 @@ Safety check scope:
 
 ## Configuration
 
-Two files in `<repo root>/.pipeline-tools/`. A missing file means default settings, and the report says so.
+Two files in `<repo root>/.nipoppy-pipeline-tools/`. A missing file means default settings, and the report says so.
 
 | File | Contents | Who edits it |
 | --- | --- | --- |
@@ -103,7 +103,7 @@ Missing pieces live in the subclass until they are added to `ZenodoAPI` in Nipop
 
 ```console
 nipoppy-pipeline-tools check [PIPELINE ...] --tiers static,simulation \
-  --repo-root . --config-dir .pipeline-tools --reference <dir> \
+  --repo-root . --config-dir .nipoppy-pipeline-tools --reference <dir> \
   --work-dir <dir> --report report.json
 nipoppy-pipeline-tools publish <pipeline> --zenodo-token-file <token file> \
   [--zenodo-id <id>] [--community] [--yes] [--end-to-end-report <report.json>]

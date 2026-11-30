@@ -48,7 +48,7 @@ from nipoppy_pipeline_tools.findings import (
 from nipoppy_pipeline_tools.images import is_allowed, normalize_image
 from nipoppy_pipeline_tools.schemas import ZenodoIdEntry, ZenodoIds
 
-EXAMPLES = Path(__file__).parents[1] / "examples" / ".pipeline-tools"
+EXAMPLES = Path(__file__).parents[1] / "examples" / ".nipoppy-pipeline-tools"
 
 
 BUNDLE_PATH = "pipelines/processing/tool-1.0.0"
@@ -536,8 +536,10 @@ class TestCli:
         assert invoke("--repo-root", tmp_path, *args).exit_code == 2
 
     def test_cli_invalid_config_exits_2(self, bundle, tmp_path):
-        (tmp_path / ".pipeline-tools").mkdir()
-        (tmp_path / ".pipeline-tools" / "policy.yml").write_text("unknown_key: 1")
+        (tmp_path / ".nipoppy-pipeline-tools").mkdir()
+        (tmp_path / ".nipoppy-pipeline-tools" / "policy.yml").write_text(
+            "unknown_key: 1"
+        )
         assert invoke("--repo-root", tmp_path).exit_code == 2
 
     def test_cli_no_bundles_exits_2(self, tmp_path):
@@ -549,8 +551,8 @@ class TestCli:
         assert invoke("--repo-root", repo, bundle.path).exit_code == 2
 
     def test_cli_malformed_yaml_exits_2(self, bundle, tmp_path):
-        (tmp_path / ".pipeline-tools").mkdir()
-        (tmp_path / ".pipeline-tools" / "setup.yml").write_text("a: [unclosed")
+        (tmp_path / ".nipoppy-pipeline-tools").mkdir()
+        (tmp_path / ".nipoppy-pipeline-tools" / "setup.yml").write_text("a: [unclosed")
         assert invoke("--repo-root", tmp_path).exit_code == 2
 
     @pytest.mark.parametrize("option", ["--report", "--markdown"])

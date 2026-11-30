@@ -1,4 +1,4 @@
-"""Schemas of ``.pipeline-tools/policy.yml`` and ``.pipeline-tools/setup.yml``.
+"""Schemas of ``policy.yml`` and ``setup.yml`` in ``.nipoppy-pipeline-tools/``.
 
 The policy decides what passes, so changing it can weaken safety; protect it with
 CODEOWNERS. The setup only holds inputs for running the checks and is the
@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
 from nipoppy_pipeline_tools.catalog import EXEMPTABLE_CHECK_IDS, OVERRIDABLE_CHECK_IDS
 from nipoppy_pipeline_tools.findings import Severity, Tier
 
-CONFIG_DIRNAME = ".pipeline-tools"
+CONFIG_DIRNAME = ".nipoppy-pipeline-tools"
 POLICY_FILENAME = "policy.yml"
 SETUP_FILENAME = "setup.yml"
 VALIDATION_TIERS = (Tier.STATIC, Tier.SIMULATION, Tier.END_TO_END)
