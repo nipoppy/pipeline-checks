@@ -14,6 +14,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import click
+from nipoppy.exceptions import TerminatedByUserError
+from nipoppy.workflows.pipeline_store.upload import PipelineUploadWorkflow
 
 from nipoppy_pipeline_checks import __version__
 from nipoppy_pipeline_checks.bundle import (
@@ -32,6 +34,7 @@ from nipoppy_pipeline_checks.config import (
     load_config,
 )
 from nipoppy_pipeline_checks.findings import TIER_ORDER, BundleReport, Report, Tier
+from nipoppy_pipeline_checks.zenodo import ZenodoClient
 
 EXIT_OK, EXIT_BLOCKING, EXIT_USAGE = 0, 1, 2
 TIER_NAMES = ", ".join(t.value for t in TIER_ORDER)
@@ -102,6 +105,43 @@ def _require_parent(path: Path | None, option: str) -> None:
         raise SetupError(f"{option}: directory {path.parent} doesn't exist.")
 
 
+def _publication_options(function):
+    """Add the options that configure the publication tier."""
+    for option in reversed(
+        [
+            click.option(
+                "--zenodo-ids",
+                "zenodo_ids_path",
+                type=click.Path(dir_okay=False, path_type=Path),
+                help="zenodo_ids.json for publication/latest-base. Default: "
+                "<repo root>/zenodo_ids.json.",
+            ),
+            click.option(
+                "--default-branch",
+                default="main",
+                show_default=True,
+                help="Branch that publication/clean-tree requires HEAD to be on.",
+            ),
+            click.option(
+                "--no-clean-tree-check",
+                is_flag=True,
+                help="Skip publication/clean-tree, e.g. in CI on a fresh checkout.",
+            ),
+        ]
+    ):
+        function = option(function)
+    return function
+
+
+def _load_report(path: Path | None) -> Report | None:
+    if path is None:
+        return None
+    try:
+        return Report.read_json(path)
+    except (OSError, ValueError, KeyError) as error:
+        raise SetupError(f"--validated-report {path}: {error}") from None
+
+
 @click.group()
 @click.version_option(__version__)
 def main() -> None:
@@ -160,6 +200,12 @@ def main() -> None:
     "the merge base, including uncommitted changes). No changed bundles is not "
     "an error.",
 )
+@click.option(
+    "--validated-report",
+    type=click.Path(dir_okay=False, exists=True, path_type=Path),
+    help="Report of the validation being published, read by the publication tier.",
+)
+@_publication_options
 def check(
     bundles: tuple[str, ...],
     tiers: list[Tier],
@@ -170,6 +216,10 @@ def check(
     report_path: Path | None,
     markdown_path: Path | None,
     changed_since: str | None,
+    validated_report: Path | None,
+    zenodo_ids_path: Path | None,
+    default_branch: str,
+    no_clean_tree_check: bool,
 ) -> None:
     """Run validation tiers on BUNDLES and write a report.
 
@@ -205,6 +255,12 @@ def check(
         ]
         if not selected:
             click.echo(f"No bundles changed since {changed_since}; nothing to check.")
+    publication = _publication_context(
+        _load_report(validated_report),
+        zenodo_ids_path,
+        default_branch,
+        no_clean_tree_check,
+    )
 
     try:
         with ExitStack() as stack:
@@ -220,6 +276,7 @@ def check(
                 bundle_paths,
                 reference,
                 work_dir,
+                publication,
             )
     except click.ClickException:
         raise
@@ -243,8 +300,12 @@ def _run(
     bundle_paths: dict[Path, str],
     reference: str | None,
     work_dir: Path,
+    publication: dict | None = None,
 ) -> Report:
-    """Run ``tiers`` on the ``selected`` bundles and return the report."""
+    """Run ``tiers`` on the ``selected`` bundles and return the report.
+
+    ``publication`` holds the publication tier's ``CheckContext`` fields.
+    """
     warnings = [
         f"No {path}; default settings were used."
         for path, loaded in (
@@ -297,6 +358,7 @@ def _run(
                 else None
             ),
             work_dir=bundle_work_dir,
+            **(publication or {}),
         )
         try:
             files = bundle_files(bundle.path)
@@ -321,6 +383,54 @@ def _run(
     return report
 
 
+def _publication_context(
+    validated_report: Report | None,
+    zenodo_ids_path: Path | None,
+    default_branch: str,
+    no_clean_tree_check: bool,
+) -> dict:
+    return {
+        "validated_report": validated_report,
+        "zenodo_ids_path": zenodo_ids_path,
+        "default_branch": default_branch,
+        "require_clean_tree": not no_clean_tree_check,
+    }
+
+
+def _add_end_to_end(report: Report, end_to_end: Report) -> None:
+    """Copy the end-to-end result of ``end_to_end`` into ``report``.
+
+    Raises SetupError if the report has no end-to-end result for the bundle or
+    was made on different files.
+    """
+    entry = report.bundles[0]
+    for other in end_to_end.bundles:
+        if other.path != entry.path:
+            continue
+        result = other.tiers.get(Tier.END_TO_END.value)
+        if result is None:
+            break
+        if other.files != entry.files:
+            raise SetupError(
+                f"The end-to-end report was made on different files of {entry.path}."
+            )
+        entry.tiers[Tier.END_TO_END.value] = result
+        return
+    raise SetupError(
+        f"The end-to-end report has no end-to-end result for {entry.path}."
+    )
+
+
+def _blocking_lines(report: Report) -> list[str]:
+    return [
+        f"  {bundle.path}: {finding.check_id}: {finding.message}"
+        for bundle in report.bundles
+        for result in bundle.tiers.values()
+        for finding in result.findings
+        if finding.blocking
+    ]
+
+
 @main.command()
 @click.argument("bundle", type=click.Path(file_okay=False, path_type=Path))
 @click.option(
@@ -332,17 +442,143 @@ def _run(
 @click.option("--zenodo-id", help="Concept or record id to publish a new version of.")
 @click.option("--community", is_flag=True, help="Request Nipoppy community inclusion.")
 @click.option(
+    "--repo-root",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=".",
+    show_default=True,
+    help="Repo root. BUNDLE must be inside it.",
+)
+@click.option(
     "--config-dir",
     type=click.Path(file_okay=False, path_type=Path),
     help=f"Directory with policy.yml and setup.yml. Default: <repo root>/"
     f"{CONFIG_DIRNAME}.",
 )
+@click.option(
+    "--work-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    help="Directory for temporary studies and logs. Default: a temporary directory.",
+)
+@click.option(
+    "--report",
+    "report_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write the JSON report (validation and publication tiers) to this path.",
+)
+@click.option(
+    "--end-to-end-report",
+    type=click.Path(dir_okay=False, exists=True, path_type=Path),
+    help="Report with the end-to-end result for BUNDLE. Needed when policy.yml "
+    "requires end-to-end; its file checksums must match the bundle.",
+)
+@click.option("--yes", is_flag=True, help="Don't ask for confirmation before upload.")
+@_publication_options
 def publish(
     bundle: Path,
     password_file: Path,
     zenodo_id: str | None,
     community: bool,
+    repo_root: Path,
     config_dir: Path | None,
+    work_dir: Path | None,
+    report_path: Path | None,
+    end_to_end_report: Path | None,
+    yes: bool,
+    zenodo_ids_path: Path | None,
+    default_branch: str,
+    no_clean_tree_check: bool,
 ) -> None:
-    """Check BUNDLE, then upload it with nipoppy pipeline upload and your token."""
-    raise NotImplementedError("publish is not implemented yet.")
+    """Check BUNDLE, then upload it with nipoppy pipeline upload and your token.
+
+    Runs the static and simulation tiers, then the publication tier on their
+    report. Nothing is uploaded if a finding blocks. The upload is permanent.
+    """
+    _require_parent(report_path, "--report")
+    if config_dir is not None and not config_dir.is_dir():
+        raise SetupError(f"Config directory not found: {config_dir}")
+    config_dir = config_dir or repo_root / CONFIG_DIRNAME
+    e2e_report = _load_report(end_to_end_report)
+    try:
+        config = load_config(config_dir)
+        all_bundles = discover_bundles(repo_root, config.setup.bundle_globs)
+        selected = Bundle.from_dir(bundle)
+        bundle_paths = {selected.path: relative_path(selected.path, repo_root)}
+    except (ValueError, FileNotFoundError) as error:
+        raise SetupError(str(error)) from None
+
+    try:
+        with ExitStack() as stack:
+            if work_dir is None:
+                work_dir = Path(stack.enter_context(TemporaryDirectory()))
+
+            def run(tiers, subdir, publication=None):
+                return _run(
+                    config,
+                    config_dir,
+                    tiers,
+                    repo_root,
+                    all_bundles,
+                    [selected],
+                    bundle_paths,
+                    None,
+                    work_dir / subdir,
+                    publication,
+                )
+
+            validation = run([Tier.STATIC, Tier.SIMULATION], "validation")
+            if e2e_report is not None:
+                _add_end_to_end(validation, e2e_report)
+            publication = run(
+                [Tier.PUBLICATION],
+                "publication",
+                _publication_context(
+                    validation, zenodo_ids_path, default_branch, no_clean_tree_check
+                ),
+            )
+    except click.ClickException:
+        raise
+    except Exception as error:
+        raise SetupError(f"Internal error: {error!r}") from error
+
+    report = validation
+    report.tiers_requested = [t.value for t in (Tier.STATIC, Tier.SIMULATION)] + [
+        Tier.PUBLICATION.value
+    ]
+    for entry, published in zip(report.bundles, publication.bundles, strict=True):
+        entry.tiers.update(published.tiers)
+    if report_path:
+        report.write_json(report_path)
+    if report.blocking:
+        click.echo("Not publishing; these findings block:", err=True)
+        click.echo("\n".join(_blocking_lines(report)), err=True)
+        raise SystemExit(EXIT_BLOCKING)
+
+    entry = report.bundles[0]
+    click.echo(
+        f"All checks passed for {entry.path} "
+        f"({entry.pipeline_name} {entry.pipeline_version})."
+    )
+    if zenodo_id:
+        click.echo(
+            f"It will be uploaded as a new version of Zenodo record {zenodo_id}."
+        )
+    else:
+        click.echo("It will be uploaded as a new Zenodo record.")
+    click.echo("The upload is permanent and publishes immediately.")
+    if not yes and not click.confirm("Upload now?"):
+        raise click.Abort()
+
+    workflow = PipelineUploadWorkflow(
+        dpath_pipeline=selected.path,
+        zenodo_api=ZenodoClient(password_file=password_file),
+        record_id=zenodo_id,
+        assume_yes=True,
+        community=community,
+    )
+    try:
+        workflow.run()
+    except TerminatedByUserError as error:
+        raise click.Abort() from error
+    except Exception as error:
+        raise SetupError(f"Upload failed: {error}") from error
+    click.echo(f"Record id: {workflow.record_id}")

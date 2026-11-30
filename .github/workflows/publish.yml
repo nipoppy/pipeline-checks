@@ -1,0 +1,155 @@
+# Reusable workflow: publish a new version of an existing Zenodo record from a
+# community repo, after a pull request merged.
+#
+# Call it from a workflow that runs on pushes to the default branch, pinned to
+# a release tag, once per bundle:
+#
+#   on:
+#     push:
+#       branches: [main]
+#   jobs:
+#     publish:
+#       uses: nipoppy/pipeline-checks/.github/workflows/publish.yml@vX.Y.Z
+#       with:
+#         bundle: pipelines/processing/mriqc-24.0.2
+#         zenodo-id: "1234567"
+#         pipeline-checks-version: X.Y.Z
+#       secrets:
+#         zenodo-token: ${{ secrets.ZENODO_TOKEN }}
+#
+# The token is the Zenodo token of one community admin. Store it as a secret of
+# the environment named by `environment` (default zenodo-admin), and restrict
+# that environment to the default branch and, if wanted, to required reviewers.
+#
+# The job runs `nipoppy-pipeline-check publish --yes`: static and simulation
+# tiers, then the publication tier, then Nipoppy's upload. Nothing is uploaded
+# if a finding blocks. The upload is permanent. The clean-tree check is off
+# because CI starts from a fresh checkout; the job refuses to run anywhere but
+# the default branch.
+#
+# Which tiers must have passed is set by `required_tiers` in policy.yml
+# (default: static and simulation). If it includes end-to-end, run the
+# end-to-end workflow earlier in the same workflow run and pass the name of the
+# artifact that holds its report.json as `end-to-end-report-artifact`.
+name: publish
+
+on:
+  workflow_call:
+    inputs:
+      bundle:
+        description: Bundle directory relative to the repo root.
+        type: string
+        required: true
+      zenodo-id:
+        description: Concept or record id of the existing Zenodo record.
+        type: string
+        required: true
+      pipeline-checks-version:
+        description: nipoppy-pipeline-checks release on PyPI (e.g. 0.3.1).
+        type: string
+        required: true
+      environment:
+        description: Name of the environment that holds the Zenodo token secret.
+        type: string
+        default: zenodo-admin
+      community:
+        description: Request inclusion in the Nipoppy Zenodo community.
+        type: boolean
+        default: false
+      end-to-end-report-artifact:
+        description: >-
+          Name of an artifact of this workflow run with the end-to-end
+          report.json at its root. Needed when policy.yml requires end-to-end.
+        type: string
+        default: ""
+    secrets:
+      zenodo-token:
+        description: Zenodo token of a community admin.
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Check inputs and the branch
+        env:
+          BUNDLE: ${{ inputs.bundle }}
+          ZENODO_ID: ${{ inputs.zenodo-id }}
+          VERSION: ${{ inputs.pipeline-checks-version }}
+          REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$*"; exit 1; }
+          [[ $REF == "refs/heads/$DEFAULT_BRANCH" ]] ||
+            fail "publishing runs only on the default branch ($DEFAULT_BRANCH), not $REF"
+          [[ $ZENODO_ID =~ ^[0-9]+$ ]] || fail "invalid zenodo-id: $ZENODO_ID"
+          [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]] ||
+            fail "invalid pipeline-checks-version: $VERSION"
+          [[ $BUNDLE =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$BUNDLE/ != */../* && /$BUNDLE/ != */./* && $BUNDLE != *//* ]] ||
+            fail "invalid bundle path: $BUNDLE"
+
+      - name: Check out the repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install nipoppy-pipeline-checks
+        env:
+          VERSION: ${{ inputs.pipeline-checks-version }}
+        run: python -m pip install "nipoppy-pipeline-checks==$VERSION"
+
+      - name: Download the end-to-end report
+        if: inputs.end-to-end-report-artifact != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: ${{ inputs.end-to-end-report-artifact }}
+          path: ${{ runner.temp }}/end-to-end
+
+      - name: Validate and publish
+        env:
+          BUNDLE: ${{ inputs.bundle }}
+          ZENODO_ID: ${{ inputs.zenodo-id }}
+          COMMUNITY: ${{ inputs.community }}
+          E2E_ARTIFACT: ${{ inputs.end-to-end-report-artifact }}
+          ZENODO_TOKEN: ${{ secrets.zenodo-token }}
+          RUNNER_TEMP_DIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          umask 077
+          token_file="$RUNNER_TEMP_DIR/zenodo-token"
+          trap 'rm -f "$token_file"' EXIT
+          printf '%s' "$ZENODO_TOKEN" >"$token_file"
+          mkdir -p "$RUNNER_TEMP_DIR/output"
+          args=(
+            "$BUNDLE"
+            --password-file "$token_file"
+            --zenodo-id "$ZENODO_ID"
+            --no-clean-tree-check
+            --yes
+            --report "$RUNNER_TEMP_DIR/output/report.json"
+          )
+          if [[ $COMMUNITY == true ]]; then args+=(--community); fi
+          if [[ -n $E2E_ARTIFACT ]]; then
+            args+=(--end-to-end-report "$RUNNER_TEMP_DIR/end-to-end/report.json")
+          fi
+          nipoppy-pipeline-check publish "${args[@]}" | tee "$RUNNER_TEMP_DIR/output/publish.log"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: publish-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/output/
+          if-no-files-found: warn
+          retention-days: 30

@@ -55,7 +55,7 @@ Two files in `<repo root>/.pipeline-checks/`. A missing file means default setti
 
 | File | Contents | Who edits it |
 | --- | --- | --- |
-| `policy.yml` | `registry_allowlist`, `fail_on_warning`, `severity_overrides`, `script_pipelines`, `exemptions` | Maintainers only; protect with CODEOWNERS |
+| `policy.yml` | `registry_allowlist`, `fail_on_warning`, `severity_overrides`, `script_pipelines`, `exemptions`, `required_tiers` | Maintainers only; protect with CODEOWNERS |
 | `setup.yml` | `bundle_globs`, `mirror_path`, `e2e_defaults`, `pipelines` | Maintainers and bots |
 
 Per-pipeline setup is keyed by pipeline name. An entry under `versions:` replaces the pipeline-level setup for that version. Names and versions are never parsed from strings.
@@ -108,10 +108,14 @@ nipoppy-pipeline-check check [BUNDLE ...] --tiers static,simulation \
   --repo-root . --config-dir .pipeline-checks --reference <dir> \
   --work-dir <dir> --report report.json
 nipoppy-pipeline-check publish <bundle> --password-file <token file> \
-  [--zenodo-id <id>] [--community]
+  [--zenodo-id <id>] [--community] [--yes] [--end-to-end-report <report.json>]
 ```
 
 `check` also takes `--markdown <path>` (the Markdown summary above) and `--changed-since <ref>`.
+
+`check` and `publish` both take `--zenodo-ids <path>` (default `<repo root>/zenodo_ids.json`), `--default-branch` (default `main`) and `--no-clean-tree-check`, which configure the publication tier. `check` also takes `--validated-report <report.json>`, the report of the validation being published.
+
+`publish` runs the static and simulation tiers on the bundle in process, then the publication tier with that report as the validated report. If anything blocks, it prints the blocking findings and exits 1 without uploading. Otherwise it shows a summary and asks for confirmation (`--yes` skips it), then runs Nipoppy's `PipelineUploadWorkflow` with the token from `--password-file`, `--zenodo-id` and `--community`, and prints the record id. Nipoppy's own checks (record match, duplicates, unchanged files) still apply. `--end-to-end-report` supplies the end-to-end result when `required_tiers` includes `end-to-end`; its file checksums must equal the bundle's. `--report` writes the combined report. `zenodo_ids.json` is not written; the sync workflow updates it.
 
 Exit codes: 0 nothing blocks, 1 something blocks, 2 usage, setup or internal error (missing bundle or config directory, invalid config or YAML, bundle outside the repo, no bundles found, missing output directory, unsupported input, unexpected exception).
 
@@ -120,6 +124,23 @@ Exit codes: 0 nothing blocks, 1 something blocks, 2 usage, setup or internal err
 `--changed-since REF` keeps only the selected bundles with a file changed since the merge base of `REF` and the working tree (`git diff --merge-base REF`, so uncommitted changes count), with paths taken relative to `--repo-root`. An unknown ref, a ref starting with `-` or a directory that isn't a git repo is a setup error (exit 2). If no bundle changed, the command prints a note, still writes the report and Markdown (with no bundles) and exits 0. `--reference` is checked before the filter.
 
 The reference bundle for the command-line diff is, in order: `--reference`, the `reference` in `setup.yml`, then the highest earlier version of the same pipeline among the repo's bundles.
+
+## Publication tier
+
+The tier checks right before the upload, against `CheckContext.validated_report`, the report of the validation being published (`check --validated-report`; `publish` passes its own). Every check blocks on missing or unreadable input; none is skipped, because the upload can't be undone.
+
+| Check | Passes when |
+| --- | --- |
+| `publication/unchanged-files` | `bundle_files` of the bundle equals the `files` map of the validated report for the same bundle path |
+| `publication/required-tiers` | every tier in `required_tiers` of `policy.yml` (default `static`, `simulation`; `end-to-end` is also allowed) has status PASSED in the validated report; SKIPPED or missing doesn't count |
+| `publication/latest-base` | the record id for the bundle in `zenodo_ids.json` is the latest Zenodo version (`get_latest_version_id`); no entry means a new record; an unreachable Zenodo blocks |
+| `publication/clean-tree` | the bundle has no uncommitted or untracked files and HEAD is on the default branch; off with `--no-clean-tree-check` |
+
+`CheckContext` has these fields for the tier: `validated_report`, `zenodo_ids_path`, `default_branch`, `require_clean_tree` and `zenodo` (client; default: an unauthenticated `ZenodoClient`).
+
+### Publishing from a community repo
+
+`.github/workflows/publish.yml` (`workflow_call`) publishes one bundle as a new version of an existing record (inputs `bundle`, `zenodo-id`, `pipeline-checks-version`; secret `zenodo-token`, read from the environment named by `environment`, default `zenodo-admin`). It runs only on the default branch, with `contents: read`, and calls `publish --yes --no-clean-tree-check`. The report is uploaded as an artifact. If `required_tiers` in `policy.yml` includes `end-to-end`, the caller runs the end-to-end workflow first and passes the name of the artifact holding its `report.json` as `end-to-end-report-artifact`; without it the publication tier fails.
 
 ## GitHub integration
 
@@ -181,6 +202,8 @@ The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dat
 ## Package layout
 
 Each tier is a subpackage of `checks/`; its `__init__.py` registers the tier's checks (by importing the package's other modules) and sets `COMPLETE`.
+
+All five tiers, `Report.to_markdown` and the `publish` command are implemented.
 
 ## Compatibility tier
 

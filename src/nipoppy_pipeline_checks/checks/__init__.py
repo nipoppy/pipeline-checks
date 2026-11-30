@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from nipoppy.zenodo_api import ZenodoAPI
+
 from nipoppy_pipeline_checks.bundle import Bundle, relative_path
 from nipoppy_pipeline_checks.catalog import (
     CHECK_CATALOG,
@@ -24,6 +26,7 @@ from nipoppy_pipeline_checks.config import ChecksConfig
 from nipoppy_pipeline_checks.findings import (
     CRASH_CHECK_ID,
     Finding,
+    Report,
     Severity,
     Tier,
     TierResult,
@@ -66,6 +69,13 @@ class CheckContext:
     diff against, if any. ``prior_results`` holds the results of tiers already
     run on this bundle. Checks write tier outputs to ``extras``, which becomes
     ``TierResult.extras``.
+
+    The publication tier uses the rest. ``validated_report`` is the report of the
+    validation being published. ``zenodo_ids_path`` is ``zenodo_ids.json``
+    (default: in the repo root). ``default_branch`` is the branch to publish from,
+    and ``require_clean_tree`` turns that and the uncommitted-changes check on or
+    off. ``zenodo`` is the client used to look up the latest version (default: an
+    unauthenticated ``ZenodoClient``).
     """
 
     repo_root: Path
@@ -76,6 +86,11 @@ class CheckContext:
     work_dir: Path | None = None
     prior_results: dict[Tier, TierResult] = field(default_factory=dict)
     extras: dict[str, Any] = field(default_factory=dict)
+    validated_report: Report | None = None
+    zenodo_ids_path: Path | None = None
+    default_branch: str = "main"
+    require_clean_tree: bool = True
+    zenodo: ZenodoAPI | None = None
 
 
 CheckFunction = Callable[[Bundle, CheckContext], list[Finding]]

@@ -15,11 +15,12 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
 
 from nipoppy_pipeline_checks.catalog import EXEMPTABLE_CHECK_IDS, OVERRIDABLE_CHECK_IDS
-from nipoppy_pipeline_checks.findings import Severity
+from nipoppy_pipeline_checks.findings import Severity, Tier
 
 CONFIG_DIRNAME = ".pipeline-checks"
 POLICY_FILENAME = "policy.yml"
 SETUP_FILENAME = "setup.yml"
+VALIDATION_TIERS = (Tier.STATIC, Tier.SIMULATION, Tier.END_TO_END)
 
 
 class _Model(BaseModel):
@@ -88,6 +89,22 @@ class Policy(_Model):
         "'python [SCRIPT_PATH]' (convention/command-start).",
     )
     exemptions: list[Exemption] = Field(default_factory=list)
+    required_tiers: list[Tier] = Field(
+        default_factory=lambda: [Tier.STATIC, Tier.SIMULATION],
+        description="Tiers that must have passed before publishing "
+        "(publication/required-tiers). Add end-to-end to require it.",
+    )
+
+    @field_validator("required_tiers")
+    @classmethod
+    def _validation_tiers(cls, value: list[Tier]) -> list[Tier]:
+        bad = [t.value for t in value if t not in VALIDATION_TIERS]
+        if bad:
+            raise ValueError(
+                f"Required tiers must be one of static, simulation, "
+                f"end-to-end; got {bad}."
+            )
+        return value
 
     @field_validator("registry_allowlist")
     @classmethod

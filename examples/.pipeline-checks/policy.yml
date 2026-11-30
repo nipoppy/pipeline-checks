@@ -6,6 +6,9 @@ registry_allowlist:          # image repository prefixes, after normalization
 fail_on_warning: true        # convention/* warnings block
 severity_overrides:
   convention/no-default-values: info   # still reported, never blocks
+required_tiers:              # must pass before publishing (default: static, simulation)
+  - static
+  - simulation
 script_pipelines:
   - static_FC
   - fs_stats
