@@ -104,6 +104,14 @@ def _is_under(file: str, directory: str) -> bool:
     return file.startswith(directory.rstrip("/") + "/")
 
 
+def _path_in_repo(path: Path, repo_root: Path) -> str | None:
+    """Return ``path`` relative to ``repo_root`` in POSIX form, or None if outside."""
+    try:
+        return path.resolve().relative_to(repo_root.resolve()).as_posix()
+    except ValueError:
+        return None
+
+
 def _require_parent(path: Path | None, option: str) -> None:
     if path is not None and not path.parent.is_dir():
         raise SetupError(f"{option}: directory {path.parent} doesn't exist.")
@@ -209,7 +217,8 @@ def main() -> None:
     "--changed-since",
     metavar="REF",
     help="Only check pipelines with files changed since git ref REF, e.g. a pull "
-    "request's base branch. Uncommitted changes count. If no pipeline changed, "
+    "request's base branch. Uncommitted changes count. If a file in the config "
+    "directory changed, every pipeline is checked. If no pipeline changed, "
     "nothing is checked and the exit code is 0.",
 )
 @click.option(
@@ -275,11 +284,19 @@ def check(
         raise SetupError("--reference needs exactly one pipeline.")
     if changed_since:
         changed = _changed_files(repo_root, changed_since)
-        selected = [
-            b
-            for b in selected
-            if any(_is_under(f, bundle_paths[b.path]) for f in changed)
-        ]
+        config_path = _path_in_repo(config_dir, repo_root)
+        if config_path is not None and any(_is_under(f, config_path) for f in changed):
+            # policy.yml and setup.yml apply to every pipeline.
+            click.echo(
+                f"{config_path} changed since {changed_since}; checking every "
+                "selected pipeline."
+            )
+        else:
+            selected = [
+                b
+                for b in selected
+                if any(_is_under(f, bundle_paths[b.path]) for f in changed)
+            ]
         if not selected:
             click.echo(f"No pipelines changed since {changed_since}; nothing to check.")
     publication = _publication_context(

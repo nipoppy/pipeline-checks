@@ -28,7 +28,7 @@ inputs:
     description: "Directory with policy.yml and setup.yml. Default: .pipeline-tools in the repo root."
     default: ""
   changed-since:
-    description: "Git ref, e.g. the pull request's base SHA. If set, only pipelines with files changed since it are checked. Default: check every pipeline."
+    description: "Git ref, e.g. the pull request's base SHA. If set, only pipelines with files changed since it are checked, or every pipeline if a file in config-dir changed. Default: check every pipeline."
     default: ""
   repo-root:
     description: "Repo root, relative to $GITHUB_WORKSPACE. Default: . (the workspace itself)."
