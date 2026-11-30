@@ -12,7 +12,9 @@ These are the interfaces and file formats the package is built on. Change them h
 | Bundle discovery, paths, hash, reference resolution | `src/nipoppy_pipeline_checks/bundle.py` | CLI, gates, sync |
 | Mirror layout (`zenodo-record.json` next to an untouched `files/`), `index.json` | `src/nipoppy_pipeline_checks/schemas/mirror.py` | mirror, sync |
 | `zenodo_ids.json` in authoring repos | `src/nipoppy_pipeline_checks/schemas/zenodo_ids.py` | sync, publish helper |
+| Markdown summary | `src/nipoppy_pipeline_checks/markdown.py` | PR comments, job summaries |
 | CLI | `src/nipoppy_pipeline_checks/cli.py` | users, CI, VM runner, LLM loops |
+| GitHub action and reusable workflow | `action.yml`, `.github/workflows/validate.yml` | pipeline repos |
 
 ## Tiers
 
@@ -76,7 +78,7 @@ End-to-end test data is set in `e2e.data`, with a `type`. The only type so far i
 
 ## Report
 
-The JSON report records the tool and Nipoppy versions, the tiers requested, the git commit and whether the working tree had uncommitted changes, and the sha256 of `policy.yml` and `setup.yml`. Bundle paths are relative to the repo root. Each tier result lists the checks that ran (`checks_run`) and those that skipped themselves (`skipped_checks`). Tier outputs go in `extras`, with the keys defined by `SimulationExtras` and `EndToEndExtras`; end-to-end outputs are per step. In simulation outputs, `rendered_commands` holds each step's full command line and `container_command` only its container part; `command_diff` holds, per step, newline-separated lines starting with `+` (flag added), `-` (removed) or `~` (value changed), or `no changes`. Readers ignore unknown fields and refuse a different major `schema_version`. A new tier, status or severity value needs a new major version, because older readers reject unknown values.
+The JSON report records the tool and Nipoppy versions, the tiers requested, the git commit and whether the working tree had uncommitted changes, and the sha256 of `policy.yml` and `setup.yml`. Bundle paths are relative to the repo root. Each tier result lists the checks that ran (`checks_run`) and those that skipped themselves (`skipped_checks`). Tier outputs go in `extras`, with the keys defined by `SimulationExtras` and `EndToEndExtras`; end-to-end outputs are per step. In simulation outputs, `rendered_commands` holds each step's full command line and `container_command` only its container part; `command_diff` holds, per step, newline-separated lines starting with `+` (flag added), `-` (removed) or `~` (value changed), or `no changes`. `Report.to_markdown()` (see `markdown.py`) returns a summary for PR comments and job summaries: provenance (tool and Nipoppy versions, commit, uncommitted-changes flag), a table of bundles by tier (passed, failed with its blocking count, skipped with the reason), blocking findings (check id, file, message), non-blocking warnings (exempted findings left out), then collapsible `<details>` blocks for `command_diff` and end-to-end step results. It stays under 60,000 characters, below GitHub's 65,536 limit: at most 100 table rows, messages cut at 500 characters, and later sections get only what earlier ones leave, each cut with a "more not shown" note. Readers ignore unknown fields and refuse a different major `schema_version`. A new tier, status or severity value needs a new major version, because older readers reject unknown values.
 
 ## Images
 
@@ -109,11 +111,21 @@ nipoppy-pipeline-check publish <bundle> --password-file <token file> \
   [--zenodo-id <id>] [--community]
 ```
 
-Exit codes: 0 nothing blocks, 1 something blocks, 2 usage, setup or internal error (missing bundle or config directory, invalid config or YAML, bundle outside the repo, no bundles found, missing output directory, unsupported input, unexpected exception). `--markdown` isn't supported yet.
+`check` also takes `--markdown <path>` (the Markdown summary above) and `--changed-since <ref>`.
+
+Exit codes: 0 nothing blocks, 1 something blocks, 2 usage, setup or internal error (missing bundle or config directory, invalid config or YAML, bundle outside the repo, no bundles found, missing output directory, unsupported input, unexpected exception).
 
 `--repo-root` sets where bundle globs and the default config directory are resolved. BUNDLES, `--config-dir` and `--reference` given on the command line are resolved from the current directory.
 
+`--changed-since REF` keeps only the selected bundles with a file changed since the merge base of `REF` and the working tree (`git diff --merge-base REF`, so uncommitted changes count), with paths taken relative to `--repo-root`. An unknown ref, a ref starting with `-` or a directory that isn't a git repo is a setup error (exit 2). If no bundle changed, the command prints a note, still writes the report and Markdown (with no bundles) and exits 0. `--reference` is checked before the filter.
+
 The reference bundle for the command-line diff is, in order: `--reference`, the `reference` in `setup.yml`, then the highest earlier version of the same pipeline among the repo's bundles.
+
+## GitHub integration
+
+- `action.yml` (composite action) installs `nipoppy-pipeline-checks` into its own virtual environment (a PyPI version or a full commit SHA, plus an optional Nipoppy version), runs `check` with `--report` and `--markdown`, appends the Markdown to `$GITHUB_STEP_SUMMARY` and sets the outputs `exit-code`, `report-path` and `markdown-path`. Inputs reach the shell only through `env:`. The step fails when the CLI exits non-zero.
+- `.github/workflows/validate.yml` (`workflow_call`) checks out the calling repo with full history and the action at `pipeline-checks-ref`, runs it with `--changed-since <PR base sha>` on pull requests (every bundle on other events), uploads the JSON report and Markdown as an artifact, and posts or updates one PR comment (marked with `<!-- nipoppy-pipeline-checks -->`) only if the PR's head repo is the same repo. Fork PRs get the job summary only. The workflow needs `contents: read` and `pull-requests: write`; the caller must grant both.
+- A second job in `validate.yml`, `upcoming-nipoppy` (input of the same name, default `main`; empty skips it), installs that Nipoppy and runs only the `compatibility` tier. It is report-only (`continue-on-error`), writes to the job summary and its own artifact, and doesn't post a PR comment. The action's `nipoppy-version` input accepts a release, `main` or a full commit SHA.
 
 ## Bundle files
 

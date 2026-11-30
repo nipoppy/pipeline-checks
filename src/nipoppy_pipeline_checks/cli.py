@@ -73,6 +73,30 @@ def _git(repo_root: Path, *args: str) -> str | None:
     return result.stdout.strip()
 
 
+def _changed_files(repo_root: Path, ref: str) -> list[str]:
+    """Return files changed since the merge base with ``ref``, relative to the root."""
+    if ref.startswith("-"):
+        raise SetupError(f"--changed-since: invalid ref {ref!r}.")
+    if ref.startswith("-"):
+        raise SetupError(f"--changed-since: invalid ref {ref!r}.")
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo_root), "diff", "--name-only", "-z", "--relative"]
+            + ["--merge-base", ref, "--"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = getattr(error, "stderr", "") or error
+        raise SetupError(f"--changed-since {ref}: {str(detail).strip()}") from None
+    return [name for name in result.stdout.split("\0") if name]
+
+
+def _is_under(file: str, directory: str) -> bool:
+    return file.startswith(directory.rstrip("/") + "/")
+
+
 def _require_parent(path: Path | None, option: str) -> None:
     if path is not None and not path.parent.is_dir():
         raise SetupError(f"{option}: directory {path.parent} doesn't exist.")
@@ -129,6 +153,13 @@ def main() -> None:
     type=click.Path(dir_okay=False, path_type=Path),
     help="Write a Markdown summary to this path.",
 )
+@click.option(
+    "--changed-since",
+    metavar="REF",
+    help="Only check bundles with files changed since git ref REF (compared from "
+    "the merge base, including uncommitted changes). No changed bundles is not "
+    "an error.",
+)
 def check(
     bundles: tuple[str, ...],
     tiers: list[Tier],
@@ -138,6 +169,7 @@ def check(
     work_dir: Path | None,
     report_path: Path | None,
     markdown_path: Path | None,
+    changed_since: str | None,
 ) -> None:
     """Run validation tiers on BUNDLES and write a report.
 
@@ -146,8 +178,6 @@ def check(
     """
     _require_parent(report_path, "--report")
     _require_parent(markdown_path, "--markdown")
-    if markdown_path is not None:
-        raise SetupError("--markdown isn't supported yet.")
     if config_dir is not None and not config_dir.is_dir():
         raise SetupError(f"Config directory not found: {config_dir}")
     config_dir = config_dir or repo_root / CONFIG_DIRNAME
@@ -166,6 +196,15 @@ def check(
         )
     if reference and len(selected) != 1:
         raise SetupError("--reference needs exactly one bundle.")
+    if changed_since:
+        changed = _changed_files(repo_root, changed_since)
+        selected = [
+            b
+            for b in selected
+            if any(_is_under(f, bundle_paths[b.path]) for f in changed)
+        ]
+        if not selected:
+            click.echo(f"No bundles changed since {changed_since}; nothing to check.")
 
     try:
         with ExitStack() as stack:
@@ -189,6 +228,8 @@ def check(
 
     if report_path:
         report.write_json(report_path)
+    if markdown_path:
+        markdown_path.write_text(report.to_markdown())
     raise SystemExit(EXIT_BLOCKING if report.blocking else EXIT_OK)
 
 

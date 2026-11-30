@@ -229,7 +229,9 @@ class Report:
 
     def to_markdown(self) -> str:
         """Return a Markdown summary for PR comments and job summaries."""
-        raise NotImplementedError("Markdown summaries are not implemented yet.")
+        from nipoppy_pipeline_checks.markdown import render_markdown
+
+        return render_markdown(self)
 
 
 def _known(cls: type, data: dict[str, Any]) -> dict[str, Any]:

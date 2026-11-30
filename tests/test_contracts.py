@@ -549,12 +549,6 @@ class TestCli:
             == 2
         )
 
-    def test_cli_markdown_not_supported_yet(self, bundle, tmp_path):
-        assert (
-            invoke("--repo-root", tmp_path, "--markdown", tmp_path / "s.md").exit_code
-            == 2
-        )
-
     def test_cli_report_has_git_fields_and_work_dir(self, bundle, tmp_path, registry):
         report = tmp_path / "report.json"
         work = tmp_path / "work"
