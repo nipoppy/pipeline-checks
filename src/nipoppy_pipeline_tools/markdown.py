@@ -82,7 +82,7 @@ def _heading(report: Report) -> str:
 
 def _table(report: Report) -> str:
     if not report.pipelines:
-        return "No bundles were checked.\n"
+        return "No pipelines were checked.\n"
     tiers = [
         t.value for t in TIER_ORDER if any(t.value in b.tiers for b in report.pipelines)
     ]
@@ -94,7 +94,7 @@ def _table(report: Report) -> str:
     text = "\n".join(rows) + "\n"
     omitted = len(report.pipelines) - MAX_TABLE_ROWS
     if omitted > 0:
-        text += f"\n{omitted} more bundles are not shown. See the JSON report.\n"
+        text += f"\n{omitted} more pipelines are not shown. See the JSON report.\n"
     return text
 
 

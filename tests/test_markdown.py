@@ -66,7 +66,7 @@ class TestRenderMarkdown:
         text = report.to_markdown()
         for expected in ("1.2.3", "4.5.6", "`0123456789`", "uncommitted changes"):
             assert expected in text
-        assert "No bundles were checked" in text
+        assert "No pipelines were checked" in text
 
     def test_statuses_and_skip_reasons(self):
         bundle = make_bundle_report(
@@ -156,7 +156,7 @@ class TestRenderMarkdown:
         bundles[0].tiers["static"].findings = findings
         text = make_report(bundles).to_markdown()
         assert len(text) <= MAX_CHARS < 65_536
-        assert "more bundles are not shown" in text
+        assert "more pipelines are not shown" in text
         assert "more not shown" in text
         assert "### Failures" in text
 
@@ -277,7 +277,7 @@ class TestChangedSince:
         assert result.exit_code == 0, result.output
         assert "No pipelines changed" in result.output
         assert reported_paths(report) == []
-        assert "No bundles were checked" in markdown.read_text()
+        assert "No pipelines were checked" in markdown.read_text()
 
     @pytest.mark.parametrize("ref", ["no-such-ref", "--output=x"])
     def test_bad_ref_exits_2(self, repo, ref):
