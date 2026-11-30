@@ -28,9 +28,9 @@
 # the default branch.
 #
 # Which tiers must have passed is set by `required_tiers` in policy.yml
-# (default: static and simulation). If it includes end-to-end, run the
-# end-to-end workflow earlier in the same workflow run and pass the name of the
-# artifact that holds its report.json as `end-to-end-report-artifact`.
+# (default: static and simulation). This workflow doesn't run the end-to-end
+# tier, so if `required_tiers` includes end-to-end, the publication tier fails
+# here: publish such pipelines locally with `publish --end-to-end-report`.
 name: publish
 
 on:
@@ -56,10 +56,6 @@ on:
         description: "Request inclusion in the Nipoppy Zenodo community. Default: false."
         type: boolean
         default: false
-      end-to-end-report-artifact:
-        description: "Name of an artifact of this workflow run with the end-to-end report.json at its root. Needed when policy.yml requires end-to-end. Default: none."
-        type: string
-        default: ""
     secrets:
       zenodo-token:
         description: Zenodo token of a community admin.
@@ -107,19 +103,11 @@ jobs:
           VERSION: ${{ inputs.pipeline-tools-version }}
         run: python -m pip install "nipoppy-pipeline-tools==$VERSION"
 
-      - name: Download the end-to-end report
-        if: inputs.end-to-end-report-artifact != ''
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: ${{ inputs.end-to-end-report-artifact }}
-          path: ${{ runner.temp }}/end-to-end
-
       - name: Validate and publish
         env:
           PIPELINE: ${{ inputs.pipeline }}
           ZENODO_ID: ${{ inputs.zenodo-id }}
           COMMUNITY: ${{ inputs.community }}
-          E2E_ARTIFACT: ${{ inputs.end-to-end-report-artifact }}
           ZENODO_TOKEN: ${{ secrets.zenodo-token }}
           RUNNER_TEMP_DIR: ${{ runner.temp }}
         run: |
@@ -138,9 +126,6 @@ jobs:
             --report "$RUNNER_TEMP_DIR/output/report.json"
           )
           if [[ $COMMUNITY == true ]]; then args+=(--community); fi
-          if [[ -n $E2E_ARTIFACT ]]; then
-            args+=(--end-to-end-report "$RUNNER_TEMP_DIR/end-to-end/report.json")
-          fi
           nipoppy-pipeline-tools publish "${args[@]}" | tee "$RUNNER_TEMP_DIR/output/publish.log"
 
       - name: Upload the report

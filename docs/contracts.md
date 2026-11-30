@@ -138,7 +138,7 @@ The tier checks right before the upload, against `CheckContext.validated_report`
 
 ### Publishing from a community repo
 
-`.github/workflows/publish.yml` (`workflow_call`) publishes one pipeline as a new version of an existing record (inputs `pipeline`, `zenodo-id`, `pipeline-tools-version`; secret `zenodo-token`, read from the environment named by `environment`, default `zenodo-admin`). It runs only on the default branch, with `contents: read`, and calls `publish --yes --no-clean-tree-check`. The report is uploaded as an artifact. If `required_tiers` in `policy.yml` includes `end-to-end`, the caller runs the end-to-end workflow first and passes the name of the artifact holding its `report.json` as `end-to-end-report-artifact`; without it the publication tier fails.
+`.github/workflows/publish.yml` (`workflow_call`) publishes one pipeline as a new version of an existing record (inputs `pipeline`, `zenodo-id`, `pipeline-tools-version`; secret `zenodo-token`, read from the environment named by `environment`, default `zenodo-admin`). It runs only on the default branch, with `contents: read`, and calls `publish --yes --no-clean-tree-check`. The report is uploaded as an artifact. It doesn't take an end-to-end report, so if `required_tiers` in `policy.yml` includes `end-to-end`, the publication tier fails there; such pipelines are published locally with `publish --end-to-end-report`.
 
 ## GitHub integration
 
