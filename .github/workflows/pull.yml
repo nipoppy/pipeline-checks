@@ -14,6 +14,14 @@
 #       secrets:
 #         token: ${{ secrets.SYNC_TOKEN }}
 #
+# Or, with a GitHub App of your own instead of a personal access token:
+#
+#       with:
+#         pipeline-tools-version: X.Y.Z
+#         app-client-id: ${{ vars.MY_APP_CLIENT_ID }}
+#       secrets:
+#         app-private-key: ${{ secrets.MY_APP_PRIVATE_KEY }}
+#
 # If the sync changes anything, the changes go to one pull request from the branch
 # "pipeline-tools-pull" (created or updated, body = the summary), with auto-merge
 # enabled (squash), so it merges once the repo's required checks pass.
@@ -21,10 +29,11 @@
 # Repo setup:
 # - Settings > General > Pull requests > "Allow auto-merge" must be on, and the
 #   default branch must have required status checks, or the PR merges at once.
-# - "token" is a fine-grained personal access token or GitHub App token with
-#   contents: write and pull requests: write on this repo. It is needed because
-#   pull requests opened with the default GITHUB_TOKEN don't trigger the
-#   workflows that run the required checks.
+# - Give either "token", a fine-grained personal access token, or a GitHub App
+#   ("app-client-id" and "app-private-key") installed on this repo. Either needs
+#   contents: write and pull requests: write. The default GITHUB_TOKEN can't be
+#   used: pull requests it opens don't trigger the workflows that run the
+#   required checks. With an app, commits are made as the app.
 # - Actions must be allowed to run on the branch "pipeline-tools-pull"; if the
 #   default branch is protected from pushes, this branch must not be.
 name: pull
@@ -48,10 +57,17 @@ on:
         description: "Branch the pull request is opened from. Default: pipeline-tools-pull."
         type: string
         default: pipeline-tools-pull
+      app-client-id:
+        description: "Client ID of a GitHub App to use instead of token. Default: none."
+        type: string
+        default: ""
     secrets:
       token:
-        description: Token with contents and pull requests write access.
-        required: true
+        description: Personal access token with contents and pull requests write access. Needed unless app-client-id is set.
+        required: false
+      app-private-key:
+        description: Private key of the GitHub App. Needed with app-client-id.
+        required: false
 
 permissions:
   contents: read
@@ -65,17 +81,37 @@ jobs:
         env:
           VERSION: ${{ inputs.pipeline-tools-version }}
           BRANCH: ${{ inputs.branch }}
+          APP_CLIENT_ID: ${{ inputs.app-client-id }}
+          HAS_TOKEN: ${{ secrets.token != '' }}
+          HAS_APP_KEY: ${{ secrets.app-private-key != '' }}
         run: |
           set -euo pipefail
+          if [[ -n $APP_CLIENT_ID ]]; then
+            [[ $HAS_APP_KEY == true ]] ||
+              { echo "::error::app-client-id is set but the app-private-key secret isn't"; exit 1; }
+          else
+            [[ $HAS_TOKEN == true ]] ||
+              { echo "::error::give the token secret, or app-client-id and app-private-key"; exit 1; }
+          fi
           [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]] ||
             { echo "::error::invalid pipeline-tools-version: $VERSION"; exit 1; }
           [[ $BRANCH =~ ^[A-Za-z0-9._-]+$ ]] ||
             { echo "::error::invalid branch: $BRANCH"; exit 1; }
 
+      - name: Generate an app token
+        id: app-token
+        if: inputs.app-client-id != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          token: ${{ secrets.token }}
+          token: ${{ steps.app-token.outputs.token || secrets.token }}
           persist-credentials: false
 
       - name: Set up Python
@@ -99,7 +135,8 @@ jobs:
 
       - name: Open or update the pull request
         env:
-          GH_TOKEN: ${{ secrets.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           BRANCH: ${{ inputs.branch }}
           SUMMARY: ${{ runner.temp }}/sync-summary.md
           REPO: ${{ github.repository }}
@@ -110,8 +147,14 @@ jobs:
             echo "Nothing to sync."
             exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [[ -n $APP_SLUG ]]; then
+            user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+            git config user.name "${APP_SLUG}[bot]"
+            git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
           git checkout -B "$BRANCH"
           git add --all
           git commit -m "Pull pipeline updates from the mirror"
