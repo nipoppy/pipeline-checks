@@ -10,42 +10,38 @@
 # The checkout must contain enough history for changed-since (fetch-depth: 0).
 # The step fails when the CLI exits non-zero; the outputs are set either way.
 name: Nipoppy pipeline checks
-description: Validate Nipoppy pipeline config bundles and summarize the result.
+description: Validate Nipoppy pipeline configs and summarize the result.
 inputs:
   version:
-    description: >-
-      nipoppy-pipeline-tools release on PyPI (e.g. 0.3.1), or a full commit SHA
-      of nipoppy/pipeline-tools.
+    description: nipoppy-pipeline-tools release on PyPI, or a full commit SHA of nipoppy/pipeline-tools.
     required: true
   nipoppy-version:
-    description: >-
-      Nipoppy to install: a release (e.g. 0.5.0), "main", or a full commit SHA of
-      nipoppy/nipoppy. Default is what the checks depend on.
+    description: "Nipoppy to install: a release, \"main\", or a full commit SHA of nipoppy/nipoppy. Default: the version that comes with nipoppy-pipeline-tools."
     default: ""
   tiers:
-    description: Comma-separated tiers to run.
+    description: "Comma-separated tiers to run, from: [static, simulation, end-to-end, publication, compatibility]. Default: static,simulation."
     default: static,simulation
-  bundles:
-    description: Bundle directories separated by spaces or newlines. Default is all discovered bundles.
+  pipelines:
+    description: "Pipeline directories separated by spaces or newlines. Default: every pipeline matched by pipeline_globs in setup.yml."
     default: ""
   config-dir:
-    description: Directory with policy.yml and setup.yml. Default is .pipeline-tools in the repo root.
+    description: "Directory with policy.yml and setup.yml. Default: .pipeline-tools in the repo root."
     default: ""
   changed-since:
-    description: Git ref; only check bundles changed since it. Empty checks every bundle.
+    description: "Git ref, e.g. the pull request's base SHA. If set, only pipelines with files changed since it are checked. Default: check every pipeline."
     default: ""
   repo-root:
-    description: Repo root, relative to the workspace.
+    description: "Repo root, relative to $GITHUB_WORKSPACE. Default: . (the workspace itself)."
     default: .
   report-path:
-    description: Where to write the JSON report, relative to the workspace.
+    description: "Where to write the JSON report, relative to $GITHUB_WORKSPACE. Default: pipeline-tools-report.json."
     default: pipeline-tools-report.json
   markdown-path:
-    description: Where to write the Markdown summary, relative to the workspace.
+    description: "Where to write the Markdown summary, relative to $GITHUB_WORKSPACE. Default: pipeline-tools-report.md."
     default: pipeline-tools-report.md
 outputs:
   exit-code:
-    description: The CLI's exit code (0 nothing blocks, 1 something blocks, 2 error).
+    description: "The CLI's exit code: 0 if all checks passed, 1 if a check failed, 2 if the checks couldn't run."
     value: ${{ steps.run.outputs.exit-code }}
   report-path:
     description: Path of the JSON report.
@@ -92,7 +88,7 @@ runs:
       env:
         VENV: ${{ steps.install.outputs.venv }}
         TIERS: ${{ inputs.tiers }}
-        BUNDLES: ${{ inputs.bundles }}
+        PIPELINES: ${{ inputs.pipelines }}
         CONFIG_DIR: ${{ inputs.config-dir }}
         CHANGED_SINCE: ${{ inputs.changed-since }}
         REPO_ROOT: ${{ inputs.repo-root }}
@@ -104,9 +100,9 @@ runs:
           --report "$REPORT_PATH" --markdown "$MARKDOWN_PATH")
         [[ -z $CONFIG_DIR ]] || args+=(--config-dir "$CONFIG_DIR")
         [[ -z $CHANGED_SINCE ]] || args+=(--changed-since "$CHANGED_SINCE")
-        read -r -a bundles <<<"$(tr '\n' ' ' <<<"$BUNDLES")"
+        read -r -a pipelines <<<"$(tr '\n' ' ' <<<"$PIPELINES")"
         rc=0
-        "$VENV/bin/nipoppy-pipeline-tools" "${args[@]}" -- "${bundles[@]}" || rc=$?
+        "$VENV/bin/nipoppy-pipeline-tools" "${args[@]}" -- "${pipelines[@]}" || rc=$?
         if [[ -f $MARKDOWN_PATH ]]; then
           cat "$MARKDOWN_PATH" >>"$GITHUB_STEP_SUMMARY"
         fi

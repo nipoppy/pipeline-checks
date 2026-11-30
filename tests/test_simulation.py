@@ -286,7 +286,7 @@ class TestSimulationTier:
         result = run_tier(Tier.SIMULATION, bundle, make_ctx(tmp_path, [bundle]))
         [finding] = result.findings
         assert finding.check_id == "simulation/runs" and finding.blocking
-        assert "install" in finding.message and "nipoppy/*" in finding.message
+        assert "install" in finding.message and "static/nipoppy/*" in finding.message
         assert result.status == TierStatus.FAILED
         assert "simulation/runs" in result.skipped_checks["simulation/variables"]
         assert "simulation/image-digest" in result.checks_run

@@ -38,8 +38,8 @@ from nipoppy_pipeline_tools.config import (
 )
 from nipoppy_pipeline_tools.findings import (
     CRASH_CHECK_ID,
-    BundleReport,
     Finding,
+    PipelineReport,
     Report,
     Severity,
     Tier,
@@ -102,7 +102,7 @@ class TestExemptions:
     @pytest.mark.parametrize(
         "fields",
         [
-            {"check_id": "nipoppy/config"},
+            {"check_id": "static/nipoppy/config"},
             {"subject": ""},
             {"reason": ""},
             {"bundle": "/abs/path"},
@@ -111,31 +111,31 @@ class TestExemptions:
     )
     def test_invalid_exemptions(self, fields):
         base = {
-            "check_id": "safety/image-registry",
-            "bundle": "b",
+            "check_id": "static/safety/image-registry",
+            "pipeline": "b",
             "subject": "s",
             "reason": "r",
         }
         with pytest.raises(ValidationError):
             Exemption(**{**base, **fields})
 
-    def test_exemption_bundle_is_normalized(self):
+    def test_exemption_pipeline_is_normalized(self):
         exemption = Exemption(
-            check_id="safety/image-registry",
-            bundle=f"./{BUNDLE_PATH}/",
+            check_id="static/safety/image-registry",
+            pipeline=f"./{BUNDLE_PATH}/",
             subject="s",
             reason="r",
         )
-        assert exemption.bundle == BUNDLE_PATH
+        assert exemption.pipeline == BUNDLE_PATH
 
 
 class TestPolicy:
     @pytest.mark.parametrize(
         "check_id,severity,fail_on_warning,blocking",
         [
-            ("nipoppy/config", Severity.ERROR, False, True),
-            ("convention/no-bind-flag", Severity.WARNING, False, False),
-            ("convention/no-bind-flag", Severity.WARNING, True, True),
+            ("static/nipoppy/config", Severity.ERROR, False, True),
+            ("static/convention/no-bind-flag", Severity.WARNING, False, False),
+            ("static/convention/no-bind-flag", Severity.WARNING, True, True),
             ("simulation/command-diff", Severity.INFO, True, False),
         ],
     )
@@ -153,23 +153,23 @@ class TestPolicy:
             tmp_path,
             exemptions=[
                 Exemption(
-                    check_id="safety/image-registry",
-                    bundle=BUNDLE_PATH,
-                    subject="ghcr.io/lab/tool",
+                    check_id="static/safety/image-registry",
+                    pipeline=BUNDLE_PATH,
+                    subject="ghcr.io/example/tool",
                     reason="r",
                 )
             ],
         )
         exact = Finding(
-            "safety/image-registry",
+            "static/safety/image-registry",
             "m",
-            subject="ghcr.io/lab/tool",
+            subject="ghcr.io/example/tool",
             severity=Severity.ERROR,
         )
         other = Finding(
-            "safety/image-registry",
+            "static/safety/image-registry",
             "m",
-            subject="ghcr.io/lab/tool-evil",
+            subject="ghcr.io/example/tool-evil",
             severity=Severity.ERROR,
         )
         apply_policy([exact, other], bundle, ctx)
@@ -177,8 +177,12 @@ class TestPolicy:
         assert (other.exempted, other.blocking) == (False, True)
 
     def test_policy_override_applies_to_conventions_only(self, bundle, tmp_path):
-        ctx = context(tmp_path, severity_overrides={"convention/no-bind-flag": "error"})
-        finding = Finding("convention/no-bind-flag", "m", severity=Severity.WARNING)
+        ctx = context(
+            tmp_path, severity_overrides={"static/convention/no-bind-flag": "error"}
+        )
+        finding = Finding(
+            "static/convention/no-bind-flag", "m", severity=Severity.WARNING
+        )
         apply_policy([finding], bundle, ctx)
         assert finding.blocking
 
@@ -189,15 +193,19 @@ class TestPolicy:
 
     def test_policy_sets_match_catalog(self):
         assert OVERRIDABLE_CHECK_IDS and SAFETY_CHECK_IDS
-        assert all(i.startswith("convention/") for i in OVERRIDABLE_CHECK_IDS)
-        assert all(i.startswith("safety/") for i in SAFETY_CHECK_IDS)
+        assert all(i.startswith("static/convention/") for i in OVERRIDABLE_CHECK_IDS)
+        assert all(i.startswith("static/safety/") for i in SAFETY_CHECK_IDS)
+
+    def test_check_ids_start_with_their_tier(self):
+        for check_id, (tier, _, _) in CHECK_CATALOG.items():
+            assert check_id.startswith(f"{tier.value}/"), check_id
 
 
 def make_report(bundle, tmp_path) -> Report:
     result = run_tier(Tier.STATIC, bundle, context(tmp_path))
     result.findings.append(
         Finding(
-            "nipoppy/config",
+            "static/nipoppy/config",
             "bad",
             file="config.json",
             severity=Severity.ERROR,
@@ -206,8 +214,8 @@ def make_report(bundle, tmp_path) -> Report:
     )
     result.status = TierStatus.FAILED
     report = Report(tool_version="0", nipoppy_version="0", tiers_requested=["static"])
-    report.bundles.append(
-        BundleReport(
+    report.pipelines.append(
+        PipelineReport(
             path=BUNDLE_PATH,
             pipeline_type="processing",
             pipeline_name="tool",
@@ -224,20 +232,22 @@ class TestReport:
         report = make_report(bundle, tmp_path)
         report.write_json(tmp_path / "report.json")
         data = json.loads((tmp_path / "report.json").read_text())
-        assert data["bundles"][0]["tiers"]["static"]["status"] == "failed"
+        assert data["pipelines"][0]["tiers"]["static"]["status"] == "failed"
         loaded = Report.read_json(tmp_path / "report.json")
         assert loaded.blocking
-        assert loaded.bundles[0].tiers["static"].findings[0].severity == Severity.ERROR
+        assert (
+            loaded.pipelines[0].tiers["static"].findings[0].severity == Severity.ERROR
+        )
 
     def test_report_ignores_unknown_fields_but_not_major_versions(
         self, bundle, tmp_path, registry
     ):
         data = make_report(bundle, tmp_path).to_dict()
-        data["schema_version"] = "1.1"
+        data["schema_version"] = "2.1"
         data["new_field"] = 1
-        data["bundles"][0]["tiers"]["static"]["findings"][0]["line"] = 3
+        data["pipelines"][0]["tiers"]["static"]["findings"][0]["line"] = 3
         assert Report.from_dict(data).blocking
-        data["schema_version"] = "2.0"
+        data["schema_version"] = "3.0"
         with pytest.raises(ValueError):
             Report.from_dict(data)
 
@@ -254,30 +264,30 @@ class TestRunner:
     def test_runner_sets_severity_and_catches_misbehaving_checks(
         self, bundle, tmp_path, registry
     ):
-        @register_check("nipoppy/config")
+        @register_check("static/nipoppy/config")
         def _wrong_severity(bundle, ctx):
-            return [Finding("nipoppy/config", "bad", severity=Severity.INFO)]
+            return [Finding("static/nipoppy/config", "bad", severity=Severity.INFO)]
 
-        @register_check("nipoppy/descriptor")
+        @register_check("static/nipoppy/descriptor")
         def _crashes(bundle, ctx):
             raise RuntimeError("boom")
 
-        @register_check("nipoppy/invocation")
+        @register_check("static/nipoppy/invocation")
         def _foreign_id(bundle, ctx):
-            return [Finding("convention/no-bind-flag", "m")]
+            return [Finding("static/convention/no-bind-flag", "m")]
 
         result = run_tier(Tier.STATIC, bundle, context(tmp_path))
         assert result.status == TierStatus.FAILED
         severities = {f.check_id: f.severity for f in result.findings}
-        assert severities["nipoppy/config"] == Severity.ERROR
+        assert severities["static/nipoppy/config"] == Severity.ERROR
         assert [f.check_id for f in result.findings].count(CRASH_CHECK_ID) == 2
 
     def test_register_rejects_unknown_and_duplicate_ids(self, registry):
         with pytest.raises(ValueError):
-            register_check("nipoppy/unknown")
-        register_check("nipoppy/config")(lambda b, c: [])
+            register_check("static/nipoppy/unknown")
+        register_check("static/nipoppy/config")(lambda b, c: [])
         with pytest.raises(ValueError):
-            register_check("nipoppy/config")(lambda b, c: [])
+            register_check("static/nipoppy/config")(lambda b, c: [])
 
     def test_skip_tier(self, bundle, tmp_path, registry):
         @register_check("simulation/variables")
@@ -292,7 +302,7 @@ class TestRunner:
 
     def test_end_to_end_refuses_when_safety_blocks(self, bundle, tmp_path, registry):
         ran = []
-        register_safety_checks(unsafe="safety/shell-characters")
+        register_safety_checks(unsafe="static/safety/shell-characters")
 
         @register_check("end-to-end/run")
         def _run(bundle, ctx):
@@ -316,7 +326,7 @@ class TestRunner:
 
     def test_end_to_end_needs_every_safety_check(self, bundle, tmp_path, registry):
         ran = []
-        register_check("nipoppy/config")(lambda b, c: [])
+        register_check("static/nipoppy/config")(lambda b, c: [])
         register_check("end-to-end/run")(lambda b, c: ran.append(True) or [])
         result = run_tier(Tier.END_TO_END, bundle, context(tmp_path))
         assert result.status == TierStatus.SKIPPED and not ran
@@ -334,7 +344,7 @@ class TestRunner:
         [None, "text", [object()]],
     )
     def test_bad_return_value_is_a_crash(self, bundle, tmp_path, registry, returned):
-        register_check("nipoppy/config")(lambda b, c: returned)
+        register_check("static/nipoppy/config")(lambda b, c: returned)
         result = run_tier(Tier.STATIC, bundle, context(tmp_path))
         assert [f.check_id for f in result.findings] == [CRASH_CHECK_ID]
         assert result.status == TierStatus.FAILED
@@ -343,7 +353,7 @@ class TestRunner:
         def exits(bundle, ctx):
             raise SystemExit(0)
 
-        register_check("nipoppy/config")(exits)
+        register_check("static/nipoppy/config")(exits)
         result = run_tier(Tier.STATIC, bundle, context(tmp_path))
         assert result.status == TierStatus.FAILED
 
@@ -365,7 +375,7 @@ class TestRunner:
         register_check("compatibility/nipoppy-warnings")(crashes)
         result = run_tier(Tier.COMPATIBILITY, bundle, context(tmp_path))
         assert result.status == TierStatus.FAILED
-        report = BundleReport(
+        report = PipelineReport(
             path="p",
             pipeline_type="",
             pipeline_name="",
@@ -396,7 +406,8 @@ class TestConfig:
         assert unmatched == ["fmriprep 20.2.7", "mriqc"]
 
     @pytest.mark.parametrize(
-        "check_id", ["nipoppy/config", "safety/shell-characters", "unknown/check"]
+        "check_id",
+        ["static/nipoppy/config", "static/safety/shell-characters", "unknown/check"],
     )
     def test_only_conventions_can_be_overridden(self, check_id):
         with pytest.raises(ValidationError):
@@ -420,9 +431,9 @@ class TestConfig:
             Setup.model_validate({"pipelines": {"x": {"e2e": e2e}}})
 
     @pytest.mark.parametrize("glob", ["/abs/*", "../*/*"])
-    def test_bundle_globs_stay_in_repo(self, glob):
+    def test_pipeline_globs_stay_in_repo(self, glob):
         with pytest.raises(ValidationError):
-            Setup(bundle_globs=[glob])
+            Setup(pipeline_globs=[glob])
 
 
 class TestImages:
@@ -432,7 +443,7 @@ class TestImages:
             ("docker://nipreps/fmriprep:24.1.1", "docker.io/nipreps/fmriprep"),
             ("nipreps/fmriprep@sha256:abc", "docker.io/nipreps/fmriprep"),
             ("ubuntu:22.04", "docker.io/library/ubuntu"),
-            ("ghcr.io/lab/tool:1", "ghcr.io/lab/tool"),
+            ("ghcr.io/example/tool:1", "ghcr.io/example/tool"),
             ("localhost:5000/tool:1", "localhost:5000/tool"),
             ("library://user/col/img:1", "library://user/col/img"),
         ],
@@ -508,8 +519,8 @@ class TestCli:
         loaded = Report.read_json(report)
         assert loaded.tiers_requested == ["static", "simulation"]
         assert loaded.policy_sha256 is None and len(loaded.warnings) == 2
-        assert loaded.bundles[0].path == BUNDLE_PATH
-        assert loaded.bundles[0].tiers["static"].status == TierStatus.SKIPPED
+        assert loaded.pipelines[0].path == BUNDLE_PATH
+        assert loaded.pipelines[0].tiers["static"].status == TierStatus.SKIPPED
 
     @pytest.mark.parametrize(
         "args",
@@ -568,7 +579,7 @@ class TestCli:
         assert result.exit_code == 0, result.output
         loaded = Report.read_json(report)
         assert loaded.tiers_requested == ["end-to-end"]
-        tiers = loaded.bundles[0].tiers
+        tiers = loaded.pipelines[0].tiers
         assert list(tiers) == ["static", "end-to-end"]
         assert sorted(tiers["static"].checks_run) == sorted(SAFETY_CHECK_IDS)
 

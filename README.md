@@ -1,3 +1,154 @@
 # pipeline-tools
 
-Tools for Nipoppy pipeline config repos: validate, publish and pull pipeline bundles.
+Tools for repos of [Nipoppy](https://nipoppy.readthedocs.io) pipeline configs.
+
+## Installation
+
+```console
+pip install nipoppy-pipeline-tools
+```
+
+This installs the `nipoppy-pipeline-tools` command.
+
+## Commands
+
+Run each with `--help` for every option.
+
+### `check`: validate a pipeline
+
+```console
+nipoppy-pipeline-tools check                       # every pipeline in the repo
+nipoppy-pipeline-tools check pipelines/processing/mriqc-24.0.2 --report report.json
+nipoppy-pipeline-tools check --changed-since origin/main
+```
+
+The checks are grouped in tiers, which always run in this order:
+
+| Tier | Description | Where it runs |
+| --- | --- | --- |
+| `static` | Checks the pipeline configuration files | Anywhere |
+| `simulation` | Simulates components of a pipeline run, without actually launching it | Anywhere, with network access |
+| `end-to-end` | Runs the pipeline on one participant of an OpenNeuro dataset and checks the tracker result | A self-hosted GitHub Actions runner (see [`infra/`](infra/README.md)) |
+| `publication` | Runs sanity checks before a Zenodo upload | Run by `publish` |
+| `compatibility` | Informs if checks will fail on another (e.g. dev) version of Nipoppy | Anywhere |
+
+The default is `--tiers static,simulation`.
+`--report` writes a JSON report and `--markdown` a Markdown summary.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | All checks passed. The report may still list warnings |
+| 1 | At least one check failed |
+| 2 | The checks couldn't run: invalid options or configuration, or an internal error |
+
+### `publish`: upload a pipeline to Zenodo
+
+```console
+nipoppy-pipeline-tools publish pipelines/processing/mriqc-24.0.2 --zenodo-token-file <ZENODO_TOKEN_FILE>
+nipoppy-pipeline-tools publish pipelines/processing/mriqc-24.0.2 --zenodo-token-file <ZENODO_TOKEN_FILE> --zenodo-id <ZENODO_ID>
+```
+
+Runs the static, simulation and publication tiers, asks for confirmation, then uploads with `nipoppy pipeline upload`.
+Nothing is uploaded if any check fails.
+If `--zenodo-id` is passed, a new version of that existing record will be created.
+If `--community` is passed, an inclusion request for the Nipoppy Zenodo community will be made.
+
+### `pull`: update pipelines from Zenodo
+
+```console
+nipoppy-pipeline-tools pull --dry-run
+```
+
+Synchronizes a pipeline's files with the version on [pipeline-store-mirror](https://github.com/nipoppy/pipeline-store-mirror).
+This uses the `zenodo_ids.json` file at the repo root, which records which Zenodo concept ID and record ID is associated with each pipeline.
+The Zenodo concept ID is the ID shared by all versions of a record.
+
+If a pipeline's record has been updated on Zenodo (e.g. by a community admin), its files are updated and its `record_id` field in `zenodo_ids.json` is updated.
+
+```json
+{
+  "schema_version": "1.0",
+  "records": {
+    "<concept id>": {"path": "pipelines/processing/mriqc-24.0.2", "record_id": "<record id>"}
+  }
+}
+```
+
+`zenodo_ids.json` is automatically updated with new entries when a new pipeline is added.
+
+## Configuration
+
+Configuration is possible via two optional configuration files.
+They are expected in `.pipeline-tools/` at the repo root.
+See example files in [`examples/.pipeline-tools/`](examples/.pipeline-tools/).
+
+- **`policy.yml`** decides what passes: allowed image registries, severity changes for convention checks, safety exemptions, and the tiers required before publishing.
+- **`setup.yml`** holds what the checks need to run: where the pipelines are, pipeline variable values, and the end-to-end test data per pipeline.
+
+### Check IDs
+
+Each ID starts with its tier.
+Static IDs also name a category: `static/nipoppy/*` for Nipoppy's own validation, `static/convention/*` for style rules and `static/safety/*` for safety rules.
+Use these IDs in `policy.yml`.
+The severity of `static/convention/*` checks can be changed in `severity_overrides`.
+A `static/safety/*` error can only be bypassed by an `exemptions` entry for one pipeline and one exact value.
+`static/nipoppy/*` errors always fail.
+
+| Tier | Check ID | Default severity | Reports |
+| --- | --- | --- | --- |
+| static | `static/nipoppy/config` | error | `config.json` is invalid or has no `SCHEMA_VERSION` |
+| static | `static/nipoppy/descriptor` | error | A descriptor fails `bosh validate` or contains `[[...]]` |
+| static | `static/nipoppy/invocation` | error | An invocation doesn't match its descriptor |
+| static | `static/nipoppy/step-files` | error | An hpc, tracker or PyBIDS ignore file doesn't parse |
+| static | `static/nipoppy/pipeline-layout` | error | A referenced file is missing, or the pipeline directory has subdirectories |
+| static | `static/convention/legacy-placeholders` | warning | Old `[[NIPOPPY_CONTAINER_COMMAND]]` or `[[NIPOPPY_FPATH_CONTAINER]]` placeholders |
+| static | `static/convention/command-start` | warning | A command line that starts with `[` instead of the executable; pipelines in `script_pipelines` must start with `python [SCRIPT_PATH]` |
+| static | `static/convention/no-default-values` | warning | `default-value` on a descriptor input |
+| static | `static/convention/no-custom-nipoppy` | warning | `custom.nipoppy` in a descriptor |
+| static | `static/convention/no-bind-flag` | warning | `--bind` in `config.json` instead of `BIND_PATHS` |
+| static | `static/convention/update-status` | warning | A bidsification pipeline without exactly one `UPDATE_STATUS` step |
+| static | `static/convention/script-exists` | warning | An extraction pipeline whose `script_path` doesn't exist |
+| static | `static/convention/unreferenced-files` | warning | Files in the pipeline directory that `config.json` doesn't use |
+| static | `static/safety/image-registry` | error | A container image outside `registry_allowlist` |
+| static | `static/safety/shell-characters` | error | Shell characters such as `;`, `\|` or `$(` in a command line or invocation |
+| static | `static/safety/mount-paths` | error | A bind path or environment variable outside the study's `[[NIPOPPY_*]]` directories and the pipeline's declared variables |
+| simulation | `simulation/nipoppy-placeholders` | error | `[[NIPOPPY_*]]` left in a rendered command |
+| simulation | `simulation/variables` | error | A pipeline `[[VARIABLE]]` without a value in `setup.yml` |
+| simulation | `simulation/runs` | error | A step fails to simulate |
+| simulation | `simulation/image-digest` | error | The image tag doesn't exist in its registry |
+| simulation | `simulation/command-diff` | info | The rendered command lines and their differences from the reference version |
+| end-to-end | `end-to-end/simulate-all` | error | `--simulate` on the whole dataset fails |
+| end-to-end | `end-to-end/run` | error | The run on one participant fails |
+| end-to-end | `end-to-end/tracker` | error | The tracker doesn't report SUCCESS |
+| end-to-end | `end-to-end/log-placeholders` | error | `[[...]]` left in the logs |
+| end-to-end | `end-to-end/runtime` | warning | The run took longer than the TIME in `hpc.json` |
+| end-to-end | `end-to-end/outputs` | info | Outputs the tracker doesn't cover, differences from the reference version's outputs, runtime and memory |
+| publication | `publication/unchanged-files` | error | Files changed since the validation report |
+| publication | `publication/required-tiers` | error | A tier in `required_tiers` didn't pass |
+| publication | `publication/latest-base` | error | The pipeline's record in `zenodo_ids.json` isn't the latest version on Zenodo |
+| publication | `publication/clean-tree` | error | Not on the default branch, or uncommitted changes in the pipeline directory |
+| compatibility | `compatibility/nipoppy-warnings` | info | Nipoppy validation errors and warnings with the installed Nipoppy |
+| compatibility | `compatibility/deprecated-fields` | info | Fields deprecated in a Nipoppy version |
+
+## GitHub
+
+Each workflow file starts with a comment that shows how to call it.
+
+| File | What it does |
+| --- | --- |
+| [`action.yml`](action.yml) | Composite action: installs the tools and runs `check` |
+| [`validate.yml`](.github/workflows/validate.yml) | Reusable workflow: when triggered by pull requests, checks changed pipelines and comments the result on the pull request. Otherwise, checks all pipelines. |
+| [`e2e.yml`](.github/workflows/e2e.yml) | Reusable workflow: runs the end-to-end tier on the self-hosted runner |
+| [`publish.yml`](.github/workflows/publish.yml) | Reusable workflow: publishes a new version of an existing record |
+| [`pull.yml`](.github/workflows/pull.yml) | Reusable workflow: runs `pull` and opens a pull request that merges itself once the repo's checks pass |
+| [`runner-heartbeat.yml`](.github/workflows/runner-heartbeat.yml) | Weekly check that the self-hosted runner is online |
+
+## Development
+
+```console
+uv sync --group dev
+prek install
+uv run pytest
+```
+
+[`docs/contracts.md`](docs/contracts.md) describes the interfaces and file formats the code is built on.

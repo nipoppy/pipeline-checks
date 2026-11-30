@@ -10,8 +10,8 @@ from click.testing import CliRunner
 from nipoppy_pipeline_tools import checks
 from nipoppy_pipeline_tools.cli import main
 from nipoppy_pipeline_tools.findings import (
-    BundleReport,
     Finding,
+    PipelineReport,
     Report,
     Severity,
     Tier,
@@ -23,7 +23,7 @@ from nipoppy_pipeline_tools.markdown import MAX_CHARS, render_markdown
 BUNDLE = "pipelines/processing/tool-1.0.0"
 
 
-def finding(check_id="nipoppy/config", message="bad", blocking=True, **fields):
+def finding(check_id="static/nipoppy/config", message="bad", blocking=True, **fields):
     return Finding(
         check_id,
         message,
@@ -40,12 +40,12 @@ def make_report(bundles=None) -> Report:
         tiers_requested=["static", "simulation"],
         git_commit="0123456789abcdef",
         git_dirty=False,
-        bundles=bundles or [],
+        pipelines=bundles or [],
     )
 
 
-def make_bundle_report(path=BUNDLE, **tiers) -> BundleReport:
-    return BundleReport(
+def make_bundle_report(path=BUNDLE, **tiers) -> PipelineReport:
+    return PipelineReport(
         path=path,
         pipeline_type="processing",
         pipeline_name="tool",
@@ -79,30 +79,30 @@ class TestRenderMarkdown:
         )
         text = make_report([bundle]).to_markdown()
         assert f"| `{BUNDLE}` | **failed** (1) | skipped: no variables |" in text
-        assert "blocking findings" in text.splitlines()[0]
+        assert "checks failed" in text.splitlines()[0]
 
     def test_passed(self):
         bundle = make_bundle_report(static=tier_result(Tier.STATIC, TierStatus.PASSED))
         text = make_report([bundle]).to_markdown()
         assert "| passed |" in text
-        assert "no blocking findings" in text
+        assert "all checks passed" in text
         assert "### " not in text
 
     def test_blocking_findings_then_warnings(self):
         findings = [
             finding(message="broken", file="config.json"),
-            finding("convention/x", "style", blocking=False),
-            finding("convention/y", "old", blocking=False, exempted=True),
+            finding("static/convention/x", "style", blocking=False),
+            finding("static/convention/y", "old", blocking=False, exempted=True),
         ]
         bundle = make_bundle_report(
             static=tier_result(Tier.STATIC, TierStatus.FAILED, findings)
         )
         text = make_report([bundle]).to_markdown()
-        blocking = text.index("### Blocking findings")
+        blocking = text.index("### Failures")
         warnings = text.index("### Warnings")
         assert blocking < text.index("broken") < warnings < text.index("style")
         assert f"{BUNDLE}/config.json" in text
-        assert "convention/y" not in text
+        assert "static/convention/y" not in text
 
     def test_message_is_one_line_and_escaped(self):
         bundle = make_bundle_report(
@@ -158,7 +158,7 @@ class TestRenderMarkdown:
         assert len(text) <= MAX_CHARS < 65_536
         assert "more bundles are not shown" in text
         assert "more not shown" in text
-        assert "### Blocking findings" in text
+        assert "### Failures" in text
 
     def test_small_limit_cuts_hard(self):
         bundle = make_bundle_report(
@@ -214,7 +214,7 @@ def check(repo: Path, *args):
 
 
 def reported_paths(path: Path) -> list[str]:
-    return [b.path for b in Report.read_json(path).bundles]
+    return [b.path for b in Report.read_json(path).pipelines]
 
 
 class TestCheckMarkdown:
@@ -259,7 +259,7 @@ class TestChangedSince:
             markdown,
         )
         assert result.exit_code == 0, result.output
-        assert "No bundles changed" in result.output
+        assert "No pipelines changed" in result.output
         assert reported_paths(report) == []
         assert "No bundles were checked" in markdown.read_text()
 

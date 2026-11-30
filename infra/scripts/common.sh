@@ -91,8 +91,8 @@ valid_pipeline_tools_spec() {
         [[ $1 =~ ^[0-9a-f]{40}$ ]]
 }
 
-# A bundle path relative to the repo root without "..", or zenodo:<id>.
-valid_bundle() {
+# A pipeline directory relative to the repo root without "..", or zenodo:<id>.
+valid_pipeline() {
     local b=$1
     [[ $b =~ ^zenodo:[0-9]+$ ]] && return 0
     [[ $b =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ ]] || return 1

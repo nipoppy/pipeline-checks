@@ -1,7 +1,7 @@
 # Registries and namespaces that cache-fetch.sh may pull images from, one prefix
 # per line, each ending with "/". Installed as /etc/pipeline-tools/registry-allowlist.
 # Names are normalized as in docs/contracts.md (Images) before matching. This is
-# a host-level backstop: the safety/* checks and policy.yml's registry_allowlist
+# a host-level backstop: the static/safety/* checks and policy.yml's registry_allowlist
 # decide first. Keep it the union of the repos' allowlists.
 docker.io/nipreps/
 docker.io/bids/

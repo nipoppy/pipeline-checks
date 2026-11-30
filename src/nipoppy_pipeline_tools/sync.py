@@ -112,7 +112,7 @@ def pull_from_mirror(
     repo_root: Path,
     mirror: Mirror,
     zenodo_ids_path: Path,
-    bundle_globs: list[str],
+    pipeline_globs: list[str],
     dry_run: bool = False,
 ) -> SyncResult:
     """Sync the repo's bundles and ``zenodo_ids.json`` with the mirror.
@@ -127,7 +127,7 @@ def pull_from_mirror(
     result = SyncResult()
 
     # Linked to the version they match, so that the loop below updates them.
-    for bundle in discover_bundles(repo_root, bundle_globs):
+    for bundle in discover_bundles(repo_root, pipeline_globs):
         path = relative_path(bundle.path, repo_root)
         if ids.by_path(path) is not None or bundle.pipeline_type is None:
             continue

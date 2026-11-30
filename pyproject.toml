@@ -38,6 +38,8 @@ convention = "numpy"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["D"]
+# Click needs a real "\b" (backspace) to keep help lines as written.
+"src/nipoppy_pipeline_tools/cli.py" = ["D301"]
 
 [tool.codespell]
 skip = ".venv,.git,*.sif"

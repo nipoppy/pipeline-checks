@@ -2,7 +2,7 @@
 # community repo, after a pull request merged.
 #
 # Call it from a workflow that runs on pushes to the default branch, pinned to
-# a release tag, once per bundle:
+# a release tag, once per pipeline:
 #
 #   on:
 #     push:
@@ -11,7 +11,7 @@
 #     publish:
 #       uses: nipoppy/pipeline-tools/.github/workflows/publish.yml@vX.Y.Z
 #       with:
-#         bundle: pipelines/processing/mriqc-24.0.2
+#         pipeline: pipelines/processing/mriqc-24.0.2
 #         zenodo-id: "1234567"
 #         pipeline-tools-version: X.Y.Z
 #       secrets:
@@ -23,7 +23,7 @@
 #
 # The job runs `nipoppy-pipeline-tools publish --yes`: static and simulation
 # tiers, then the publication tier, then Nipoppy's upload. Nothing is uploaded
-# if a finding blocks. The upload is permanent. The clean-tree check is off
+# if any check fails. The upload is permanent. The clean-tree check is off
 # because CI starts from a fresh checkout; the job refuses to run anywhere but
 # the default branch.
 #
@@ -36,8 +36,8 @@ name: publish
 on:
   workflow_call:
     inputs:
-      bundle:
-        description: Bundle directory relative to the repo root.
+      pipeline:
+        description: Pipeline directory relative to the repo root.
         type: string
         required: true
       zenodo-id:
@@ -45,21 +45,19 @@ on:
         type: string
         required: true
       pipeline-tools-version:
-        description: nipoppy-pipeline-tools release on PyPI (e.g. 0.3.1).
+        description: nipoppy-pipeline-tools release on PyPI.
         type: string
         required: true
       environment:
-        description: Name of the environment that holds the Zenodo token secret.
+        description: "Name of the environment that holds the Zenodo token secret. Default: zenodo-admin."
         type: string
         default: zenodo-admin
       community:
-        description: Request inclusion in the Nipoppy Zenodo community.
+        description: "Request inclusion in the Nipoppy Zenodo community. Default: false."
         type: boolean
         default: false
       end-to-end-report-artifact:
-        description: >-
-          Name of an artifact of this workflow run with the end-to-end
-          report.json at its root. Needed when policy.yml requires end-to-end.
+        description: "Name of an artifact of this workflow run with the end-to-end report.json at its root. Needed when policy.yml requires end-to-end. Default: none."
         type: string
         default: ""
     secrets:
@@ -78,7 +76,7 @@ jobs:
     steps:
       - name: Check inputs and the branch
         env:
-          BUNDLE: ${{ inputs.bundle }}
+          PIPELINE: ${{ inputs.pipeline }}
           ZENODO_ID: ${{ inputs.zenodo-id }}
           VERSION: ${{ inputs.pipeline-tools-version }}
           REF: ${{ github.ref }}
@@ -91,8 +89,8 @@ jobs:
           [[ $ZENODO_ID =~ ^[0-9]+$ ]] || fail "invalid zenodo-id: $ZENODO_ID"
           [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]] ||
             fail "invalid pipeline-tools-version: $VERSION"
-          [[ $BUNDLE =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$BUNDLE/ != */../* && /$BUNDLE/ != */./* && $BUNDLE != *//* ]] ||
-            fail "invalid bundle path: $BUNDLE"
+          [[ $PIPELINE =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$PIPELINE/ != */../* && /$PIPELINE/ != */./* && $PIPELINE != *//* ]] ||
+            fail "invalid pipeline path: $PIPELINE"
 
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -118,7 +116,7 @@ jobs:
 
       - name: Validate and publish
         env:
-          BUNDLE: ${{ inputs.bundle }}
+          PIPELINE: ${{ inputs.pipeline }}
           ZENODO_ID: ${{ inputs.zenodo-id }}
           COMMUNITY: ${{ inputs.community }}
           E2E_ARTIFACT: ${{ inputs.end-to-end-report-artifact }}
@@ -132,8 +130,8 @@ jobs:
           printf '%s' "$ZENODO_TOKEN" >"$token_file"
           mkdir -p "$RUNNER_TEMP_DIR/output"
           args=(
-            "$BUNDLE"
-            --password-file "$token_file"
+            "$PIPELINE"
+            --zenodo-token-file "$token_file"
             --zenodo-id "$ZENODO_ID"
             --no-clean-tree-check
             --yes

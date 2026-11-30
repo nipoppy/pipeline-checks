@@ -7,7 +7,7 @@
 #     e2e:
 #       uses: nipoppy/pipeline-tools/.github/workflows/e2e.yml@vX.Y.Z
 #       with:
-#         bundles: pipelines/mriqc/24.0.2
+#         pipelines: pipelines/processing/mriqc-24.0.2
 #         pipeline-tools-version: X.Y.Z
 #
 # The VM's runner group must allow only this workflow (at the pinned ref) and
@@ -21,27 +21,21 @@ name: end-to-end
 on:
   workflow_call:
     inputs:
-      bundles:
-        description: >-
-          Bundle directories relative to the repo root, or zenodo:<id>,
-          separated by spaces or newlines.
+      pipelines:
+        description: Pipeline directories relative to the repo root, separated by spaces or newlines.
         type: string
         required: true
       pipeline-tools-version:
-        description: >-
-          nipoppy-pipeline-tools release on PyPI (e.g. 0.3.1), or a full commit
-          SHA on a branch or tag of nipoppy/pipeline-tools.
+        description: nipoppy-pipeline-tools release on PyPI, or a full commit SHA on a branch or tag of nipoppy/pipeline-tools.
         type: string
         required: true
       timeout-minutes:
-        description: >-
-          Job timeout, including waiting for another end-to-end job to finish.
-          The tier itself gets 30 minutes less.
+        description: "Job timeout, including waiting for another end-to-end job to finish. The tier itself gets 30 minutes less. Default: 780 (13 hours)."
         type: number
         default: 780
     outputs:
       exit-code:
-        description: The CLI's exit code (0 pass, 1 blocks, 2 error, 124 timeout).
+        description: "The CLI's exit code: 0 all checks passed, 1 a check failed, 2 the checks couldn't run, 124 timed out."
         value: ${{ jobs.end-to-end.outputs.exit-code }}
 
 permissions:
@@ -60,7 +54,7 @@ jobs:
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           COMMENT_ON_PR: ${{ github.event.issue.pull_request && 'true' || '' }}
           COMMENT_ASSOCIATION: ${{ github.event.comment.author_association }}
-          BUNDLES: ${{ inputs.bundles }}
+          PIPELINES: ${{ inputs.pipelines }}
           VERSION: ${{ inputs.pipeline-tools-version }}
           TIMEOUT: ${{ inputs.timeout-minutes }}
         run: |
@@ -82,12 +76,12 @@ jobs:
              $VERSION =~ ^[0-9a-f]{40}$ ]] || fail "invalid pipeline-tools-version: $VERSION"
           [[ $TIMEOUT =~ ^[0-9]+$ ]] && ((TIMEOUT >= 60 && TIMEOUT <= 4320)) ||
             fail "timeout-minutes must be between 60 and 4320"
-          read -r -a bundles <<<"$(tr '\n' ' ' <<<"$BUNDLES")"
-          [[ ${#bundles[@]} -gt 0 ]] || fail "no bundles given"
-          for b in "${bundles[@]}"; do
+          read -r -a pipelines <<<"$(tr '\n' ' ' <<<"$PIPELINES")"
+          [[ ${#pipelines[@]} -gt 0 ]] || fail "no pipelines given"
+          for b in "${pipelines[@]}"; do
             [[ $b =~ ^zenodo:[0-9]+$ ]] && continue
             [[ $b =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$b/ != */../* && /$b/ != */./* && $b != *//* ]] ||
-              fail "invalid bundle path: $b"
+              fail "invalid pipeline path: $b"
           done
 
   end-to-end:
@@ -126,18 +120,18 @@ jobs:
       - name: Run the end-to-end tier
         id: run
         env:
-          BUNDLES: ${{ inputs.bundles }}
+          PIPELINES: ${{ inputs.pipelines }}
           VERSION: ${{ inputs.pipeline-tools-version }}
           TIMEOUT: ${{ inputs.timeout-minutes }}
         run: |
           set -uo pipefail
-          read -r -a bundles <<<"$(tr '\n' ' ' <<<"$BUNDLES")"
+          read -r -a pipelines <<<"$(tr '\n' ' ' <<<"$PIPELINES")"
           rc=0
           # Takes the host-wide lock, so only one end-to-end job runs at a time.
           /usr/local/lib/pipeline-tools/submit.sh \
             --input input --output output \
             --pipeline-tools "$VERSION" --timeout-minutes "$((TIMEOUT - 30))" \
-            -- "${bundles[@]}" || rc=$?
+            -- "${pipelines[@]}" || rc=$?
           echo "exit-code=$rc" >>"$GITHUB_OUTPUT"
           exit "$rc"
 

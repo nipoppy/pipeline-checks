@@ -12,7 +12,7 @@ from typing import Any, TypedDict
 # Version of the JSON report format. Readers refuse another major version and
 # ignore unknown fields within the same major version. New tier, status or
 # severity values need a new major version, because older readers reject them.
-REPORT_SCHEMA_VERSION = "1.0"
+REPORT_SCHEMA_VERSION = "2.0"
 
 # Check id for a check that crashed. It always blocks and can't be overridden or
 # exempted.
@@ -56,9 +56,9 @@ class Finding:
     """One problem or observation reported by a check.
 
     ``file`` is relative to the bundle directory. ``subject`` is the exact value
-    the finding is about, e.g. the image repository for ``safety/image-registry``;
-    exemptions match on it. ``severity``, ``exempted`` and ``blocking`` are set by
-    the tier runner, not by the check.
+    the finding is about, e.g. the image repository for
+    ``static/safety/image-registry``; exemptions match on it. ``severity``,
+    ``exempted`` and ``blocking`` are set by the tier runner, not by the check.
     """
 
     check_id: str
@@ -122,7 +122,7 @@ class TierResult:
 
 
 @dataclass
-class BundleReport:
+class PipelineReport:
     """Results of all tiers run on one bundle.
 
     ``path`` is relative to the repo root, in POSIX form. ``files`` maps each file
@@ -165,7 +165,7 @@ class Report:
     policy_sha256: str | None = None
     setup_sha256: str | None = None
     warnings: list[str] = field(default_factory=list)
-    bundles: list[BundleReport] = field(default_factory=list)
+    pipelines: list[PipelineReport] = field(default_factory=list)
     schema_version: str = REPORT_SCHEMA_VERSION
     created: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
@@ -174,7 +174,7 @@ class Report:
     @property
     def blocking(self) -> bool:
         """Return True if any bundle has a failed tier."""
-        return any(b.blocking for b in self.bundles)
+        return any(b.blocking for b in self.pipelines)
 
     def to_dict(self) -> dict[str, Any]:
         """Return the report as plain JSON values."""
@@ -197,7 +197,7 @@ class Report:
                 f"Unsupported report schema version {data.get('schema_version')!r}."
             )
         bundles = []
-        for bundle in data["bundles"]:
+        for bundle in data["pipelines"]:
             tiers = {}
             for name, tier in bundle["tiers"].items():
                 findings = [
@@ -218,9 +218,9 @@ class Report:
                     }
                 )
             bundles.append(
-                BundleReport(**{**_known(BundleReport, bundle), "tiers": tiers})
+                PipelineReport(**{**_known(PipelineReport, bundle), "tiers": tiers})
             )
-        return cls(**{**_known(cls, data), "bundles": bundles})
+        return cls(**{**_known(cls, data), "pipelines": bundles})
 
     @classmethod
     def read_json(cls, path: str | Path) -> Report:

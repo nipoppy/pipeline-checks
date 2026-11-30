@@ -42,16 +42,18 @@ def _repo_relative(value: str) -> str:
 
 
 class Exemption(_Model):
-    """One reviewed exemption for one finding subject on one bundle."""
+    """One reviewed exemption for one finding subject on one pipeline."""
 
     check_id: str
-    bundle: str = Field(description="Bundle path relative to the repo root.")
+    pipeline: str = Field(description="Pipeline directory relative to the repo root.")
     subject: str = Field(
         min_length=1,
         description="Exact finding subject, e.g. the image repository for "
-        "safety/image-registry.",
+        "static/safety/image-registry.",
     )
-    reason: str = Field(min_length=1)
+    reason: str = Field(
+        min_length=1, description="Why this is safe, and where it was reviewed."
+    )
 
     @field_validator("check_id")
     @classmethod
@@ -63,9 +65,9 @@ class Exemption(_Model):
             )
         return value
 
-    @field_validator("bundle")
+    @field_validator("pipeline")
     @classmethod
-    def _normalize_bundle(cls, value: str) -> str:
+    def _normalize_pipeline(cls, value: str) -> str:
         return _repo_relative(value)
 
 
@@ -74,19 +76,22 @@ class Policy(_Model):
 
     registry_allowlist: list[str] = Field(
         default_factory=list,
-        description="Allowed image repository prefixes ending in '/', after "
-        "normalization, e.g. docker.io/nipreps/.",
+        description="Allowed image repository prefixes, each ending in '/', e.g. "
+        "docker.io/nipreps/. Images are compared in lowercase, with the registry "
+        "written out: nipreps/fmriprep:24.1.1 is docker.io/nipreps/fmriprep.",
     )
-    fail_on_warning: bool = False
+    fail_on_warning: bool = Field(
+        default=False, description="Whether warnings make checks fail, like errors."
+    )
     severity_overrides: dict[str, Severity] = Field(
         default_factory=dict,
-        description="Check id to severity, e.g. {convention/no-default-values: info}. "
-        "Only convention/* checks.",
+        description="Check ID to severity (error, warning or info), e.g. "
+        "{static/convention/no-default-values: info}. Only static/convention/* checks.",
     )
     script_pipelines: list[str] = Field(
         default_factory=list,
         description="Pipeline names whose command line starts with "
-        "'python [SCRIPT_PATH]' (convention/command-start).",
+        "'python [SCRIPT_PATH]' (static/convention/command-start).",
     )
     exemptions: list[Exemption] = Field(default_factory=list)
     required_tiers: list[Tier] = Field(
@@ -120,7 +125,7 @@ class Policy(_Model):
         bad = sorted(set(value) - OVERRIDABLE_CHECK_IDS)
         if bad:
             raise ValueError(
-                f"Severity can't be overridden for {bad}; only for convention/*."
+                f"Severity can't be overridden for {bad}; only for static/convention/*."
             )
         return value
 
@@ -167,8 +172,9 @@ class EndToEndSetup(_Model):
     )
     invocation_overrides: dict[str, dict[str, Any]] = Field(
         default_factory=dict,
-        description="Step name to Boutiques input ids and values merged over the "
-        "step's invocation for the real run only, e.g. {default: {sloppy: true}}.",
+        description="Per step name, invocation values that replace the pipeline's "
+        "for the real run only (not the simulation), e.g. to make it faster: "
+        "{default: {sloppy: true}}.",
     )
     timeout_minutes: PositiveInt | None = Field(
         default=None, description="Default: e2e_defaults.timeout_minutes."
@@ -180,14 +186,15 @@ class PipelineSetup(_Model):
 
     variables: dict[str, str] = Field(
         default_factory=dict,
-        description="Pipeline variable values, as paths seen by Nipoppy in the "
-        "end-to-end job container (e.g. under /opt/pipeline-tools). The "
-        "simulation tier only renders them.",
+        description="Values of the pipeline's [[VARIABLES]]. Paths must be valid on "
+        "the end-to-end runner VM, e.g. under /opt/pipeline-tools. The simulation "
+        "tier only puts them in command lines, so they needn't exist there.",
     )
     reference: str | None = Field(
         default=None,
-        description="Reference bundle for the command-line diff, relative to the "
-        "repo root. Default: the previous version among the repo's bundles.",
+        description="Bundle directory, relative to the repo root, whose rendered "
+        "command lines the simulation tier compares against. Default: the "
+        "previous version of the same pipeline in the repo.",
     )
     e2e: EndToEndSetup | None = None
 
@@ -217,20 +224,21 @@ class EndToEndDefaults(_Model):
 class Setup(_Model):
     """Contents of ``setup.yml``."""
 
-    bundle_globs: list[str] = Field(
+    pipeline_globs: list[str] = Field(
         default_factory=lambda: ["pipelines/*/*"],
-        description="Globs of bundle directories, relative to the repo root.",
+        description="Globs of pipeline directories, relative to the repo root.",
     )
 
-    @field_validator("bundle_globs")
+    @field_validator("pipeline_globs")
     @classmethod
     def _relative_globs(cls, value: list[str]) -> list[str]:
         return [_repo_relative(glob) for glob in value]
 
     mirror_path: str | None = Field(
         default=None,
-        description="Local checkout of pipeline-store-mirror, used to find "
-        "extraction dependencies that aren't in this repo.",
+        description="Local checkout of the pipeline-store-mirror repo, absolute "
+        "or relative to the repo root. Used to find the processing pipelines that "
+        "extraction pipelines depend on when they aren't in this repo.",
     )
     e2e_defaults: EndToEndDefaults = Field(default_factory=EndToEndDefaults)
     pipelines: dict[str, PipelineEntry] = Field(default_factory=dict)

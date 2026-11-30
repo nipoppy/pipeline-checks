@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any
 
 from nipoppy_pipeline_tools.findings import (
     TIER_ORDER,
-    BundleReport,
     Finding,
+    PipelineReport,
     TierResult,
     TierStatus,
 )
@@ -34,7 +34,7 @@ _STATUS_LABELS = {
 def render_markdown(report: Report, max_chars: int = MAX_CHARS) -> str:
     """Return the Markdown summary of ``report``, at most ``max_chars`` long.
 
-    Sections are written in priority order (table, blocking findings, warnings,
+    Sections are written in priority order (table, failures, warnings,
     details); each one gets what the earlier ones left, and is cut with a note
     when it doesn't fit.
     """
@@ -43,7 +43,7 @@ def render_markdown(report: Report, max_chars: int = MAX_CHARS) -> str:
     parts = [head]
     sections = (
         (
-            "Blocking findings",
+            "Failures",
             [_finding_line(b, f) for b, f in _findings(report, blocking=True)],
         ),
         (
@@ -62,7 +62,7 @@ def render_markdown(report: Report, max_chars: int = MAX_CHARS) -> str:
 
 
 def _heading(report: Report) -> str:
-    verdict = "blocking findings" if report.blocking else "no blocking findings"
+    verdict = "checks failed" if report.blocking else "all checks passed"
     commit = f"`{report.git_commit[:10]}`" if report.git_commit else "unknown"
     if report.git_dirty:
         commit += " (uncommitted changes)"
@@ -81,18 +81,18 @@ def _heading(report: Report) -> str:
 
 
 def _table(report: Report) -> str:
-    if not report.bundles:
+    if not report.pipelines:
         return "No bundles were checked.\n"
     tiers = [
-        t.value for t in TIER_ORDER if any(t.value in b.tiers for b in report.bundles)
+        t.value for t in TIER_ORDER if any(t.value in b.tiers for b in report.pipelines)
     ]
     rows = ["| Bundle | " + " | ".join(tiers) + " |"]
     rows.append("| --- |" + " --- |" * len(tiers))
-    for bundle in report.bundles[:MAX_TABLE_ROWS]:
+    for bundle in report.pipelines[:MAX_TABLE_ROWS]:
         cells = [_status(bundle.tiers.get(t)) for t in tiers]
         rows.append(f"| `{_cell(bundle.path)}` | " + " | ".join(cells) + " |")
     text = "\n".join(rows) + "\n"
-    omitted = len(report.bundles) - MAX_TABLE_ROWS
+    omitted = len(report.pipelines) - MAX_TABLE_ROWS
     if omitted > 0:
         text += f"\n{omitted} more bundles are not shown. See the JSON report.\n"
     return text
@@ -110,17 +110,17 @@ def _status(result: TierResult | None) -> str:
     return label
 
 
-def _findings(report: Report, blocking: bool) -> list[tuple[BundleReport, Finding]]:
+def _findings(report: Report, blocking: bool) -> list[tuple[PipelineReport, Finding]]:
     return [
         (bundle, finding)
-        for bundle in report.bundles
+        for bundle in report.pipelines
         for result in bundle.tiers.values()
         for finding in result.findings
         if finding.blocking == blocking and (blocking or not finding.exempted)
     ]
 
 
-def _finding_line(bundle: BundleReport, finding: Finding) -> str:
+def _finding_line(bundle: PipelineReport, finding: Finding) -> str:
     where = bundle.path + (f"/{finding.file}" if finding.file else "")
     message = _inline(finding.message, MAX_MESSAGE_CHARS)
     return f"- `{finding.check_id}` in `{_cell(where)}`: {message}\n"
@@ -128,7 +128,7 @@ def _finding_line(bundle: BundleReport, finding: Finding) -> str:
 
 def _details(report: Report) -> list[str]:
     blocks = []
-    for bundle in report.bundles:
+    for bundle in report.pipelines:
         for name, result in bundle.tiers.items():
             diff = result.extras.get("command_diff")
             if diff:

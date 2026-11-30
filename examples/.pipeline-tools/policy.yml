@@ -1,19 +1,20 @@
-# What passes. Changing this file can weaken safety: protect it with CODEOWNERS.
-registry_allowlist:          # image repository prefixes, after normalization
+# Policy for checks.
+# WARNING: Changing this file can weaken safety.
+registry_allowlist:          # image repository prefixes; nipreps/fmriprep is docker.io/nipreps/fmriprep
   - docker.io/nipreps/
   - docker.io/pennlinc/
   - docker.io/freesurfer/
-fail_on_warning: true        # convention/* warnings block
+fail_on_warning: true        # warnings make checks fail
 severity_overrides:
-  convention/no-default-values: info   # still reported, never blocks
+  static/convention/no-default-values: info   # still reported, never fails
 required_tiers:              # must pass before publishing (default: static, simulation)
   - static
   - simulation
 script_pipelines:
   - static_FC
   - fs_stats
-exemptions:                  # only safety/* checks
-  - check_id: safety/image-registry
-    bundle: pipelines/processing/example-1.0.0
-    subject: ghcr.io/example-lab/example
+exemptions:                  # only static/safety/* checks
+  - check_id: static/safety/image-registry
+    pipeline: pipelines/processing/example-1.0.0
+    subject: ghcr.io/example-org/example
     reason: Upstream only publishes to GHCR; reviewed in PR #12.

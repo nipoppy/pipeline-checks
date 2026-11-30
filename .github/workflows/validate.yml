@@ -1,7 +1,7 @@
-# Reusable workflow: validate the bundles in a pipeline repo.
+# Reusable workflow: validate the pipelines in a pipeline repo.
 #
-# On pull requests it checks the bundles changed since the PR base; on other
-# events (schedule, workflow_dispatch) it checks every bundle. It uploads the
+# On pull requests it checks the pipelines changed since the PR base; on other
+# events (schedule, workflow_dispatch) it checks every pipeline. It uploads the
 # JSON report and the Markdown summary as an artifact, and posts or updates one
 # comment on the PR when the PR comes from the same repo. Fork PRs get the job
 # summary only.
@@ -25,36 +25,32 @@ on:
   workflow_call:
     inputs:
       pipeline-tools-ref:
-        description: Tag or commit SHA of nipoppy/pipeline-tools that provides the action.
+        description: Tag or commit SHA of nipoppy/pipeline-tools to take the action from; use the same ref as in `uses:`.
         type: string
         required: true
       pipeline-tools-version:
-        description: >-
-          nipoppy-pipeline-tools release on PyPI (e.g. 0.3.1), or a full commit
-          SHA of nipoppy/pipeline-tools.
+        description: nipoppy-pipeline-tools release on PyPI, or a full commit SHA of nipoppy/pipeline-tools.
         type: string
         required: true
       nipoppy-version:
-        description: Nipoppy release to install. Default is what the checks depend on.
+        description: "Nipoppy to install: a release, \"main\", or a full commit SHA of nipoppy/nipoppy. Default: the version that comes with nipoppy-pipeline-tools."
         type: string
         default: ""
       tiers:
-        description: Comma-separated tiers to run.
+        description: "Comma-separated tiers to run. End-to-end and publication have their own workflows, e2e.yml and publish.yml. Default: static,simulation."
         type: string
         default: static,simulation
       config-dir:
-        description: Directory with policy.yml and setup.yml. Default is .pipeline-tools.
+        description: "Directory with policy.yml and setup.yml. Default: .pipeline-tools in the repo root."
         type: string
         default: ""
-      upcoming-nipoppy:
-        description: >-
-          Nipoppy to run the compatibility tier against in a separate,
-          report-only job ("main" or a full commit SHA). Empty skips that job.
+      upcoming-nipoppy-version:
+        description: "Upcoming Nipoppy version (\"main\" or a full commit SHA of nipoppy/nipoppy) to run the compatibility tier against, in a separate job that never fails the workflow. Set to \"\" to skip that job. Default: main."
         type: string
         default: main
     outputs:
       exit-code:
-        description: The CLI's exit code (0 pass, 1 blocks, 2 error).
+        description: "The CLI's exit code: 0 all checks passed, 1 a check failed, 2 the checks couldn't run."
         value: ${{ jobs.validate.outputs.exit-code }}
 
 permissions:
@@ -136,7 +132,7 @@ jobs:
 
   upcoming-nipoppy:
     name: compatibility with upcoming Nipoppy (report only)
-    if: inputs.upcoming-nipoppy != ''
+    if: inputs.upcoming-nipoppy-version != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
@@ -164,7 +160,7 @@ jobs:
         uses: ./_pipeline-tools-action  # zizmor: ignore[self-repository]
         with:
           version: ${{ inputs.pipeline-tools-version }}
-          nipoppy-version: ${{ inputs.upcoming-nipoppy }}
+          nipoppy-version: ${{ inputs.upcoming-nipoppy-version }}
           tiers: compatibility
           config-dir: ${{ inputs.config-dir }}
           changed-since: ${{ github.event.pull_request.base.sha }}

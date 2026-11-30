@@ -25,7 +25,7 @@ Shell scripts rather than Ansible: there is one VM, the scripts can be re-run on
 
 | User | Runs | Can read | Can write |
 | --- | --- | --- | --- |
-| `e2e`, `e2e-lab` (group `e2e-runners`), one per registration | The runner service and the workflow steps (`actions/checkout`, `upload-artifact`, `submit.sh`) | Its own runner directory and credentials | Its own runner directory and `_work/` |
+| `e2e`, `e2e-<org>` (group `e2e-runners`), one per registration | The runner service and the workflow steps (`actions/checkout`, `upload-artifact`, `submit.sh`) | Its own runner directory and credentials | Its own runner directory and `_work/` |
 | `e2e-job` | `nipoppy-pipeline-tools`, Nipoppy, the Apptainer containers | The caches and license, read-only, under `/opt/pipeline-tools` | Only `/srv/pipeline-tools/jobs` |
 | `e2e-cache` | `cache-fetch.sh` (via sudo, arguments validated) | | The caches |
 
@@ -42,7 +42,7 @@ Why not the alternatives:
 
 **Security trade-off.** We give up a fresh root filesystem per job. Instead we get process and file isolation from Unix users, fresh per-job directories, and cleanup hooks. What this protects against:
 
-- A job, a pipeline or a malicious bundle can't read any runner's GitHub credentials, because runner directories are `0700` and owned by another user.
+- A job, a pipeline or a malicious pipeline config can't read any runner's GitHub credentials, because runner directories are `0700` and owned by another user.
 - It can't write the caches, because they are read-only mounts owned by `e2e-cache`.
 - It can't hold the host lock, because only `e2e-runners` can open it.
 - It can't affect another org's runner, because each runner has its own user.
@@ -75,7 +75,7 @@ The trusted code on the runner is restricted to the pinned `e2e.yml` and `runner
 
 ## Runner registration
 
-Do this once per org: `nipoppy`, then the lab org. No GitHub admin credential is stored on the VM.
+Do this once per org that runs the tier, starting with `nipoppy`. No GitHub admin credential is stored on the VM.
 
 1. In the org's settings (Actions → Runner groups), create a runner group `e2e`:
    - **Allow public repositories**, since the repos are public.
@@ -92,7 +92,7 @@ Do this once per org: `nipoppy`, then the lab org. No GitHub admin credential is
    # paste the token at the prompt
    ```
 
-   For the lab org, use `--url https://github.com/<lab-org> --name e2e-lab --user e2e-lab`.
+   For another org, use `--url https://github.com/<org> --name e2e-<org> --user e2e-<org>`.
 
 The runner gets the labels `self-hosted, Linux, X64, e2e` and the job hooks. It runs as `actions.runner.<org>.<name>.service`, restarts on failure and updates itself. To remove a runner, run `./config.sh remove --token <removal token>` as its user, in `/srv/pipeline-tools/runners/<name>`, and `./svc.sh uninstall` as root.
 
@@ -142,7 +142,7 @@ sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh
 - If ping fails or never starts, watch opens an issue titled "End-to-end runner offline or unhealthy" (or comments on the open one) and fails the run.
 - The next healthy ping closes the issue.
 
-This uses only the job's `GITHUB_TOKEN`, because listing org runners would need an admin token. The lab org calls the same workflow from a scheduled workflow in a lab repo.
+This uses only the job's `GITHUB_TOKEN`, because listing org runners would need an admin token. Other orgs call the same workflow from a scheduled workflow in one of their repos.
 
 ## Troubleshooting
 

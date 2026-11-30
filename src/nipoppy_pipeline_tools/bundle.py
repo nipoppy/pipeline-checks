@@ -30,7 +30,7 @@ class Bundle:
 
         Name and version are empty strings, and the type is None, if
         ``config.json`` is missing or invalid or the value isn't a string; the
-        check ``nipoppy/config`` reports the problem. Raises FileNotFoundError
+        check ``static/nipoppy/config`` reports the problem. Raises FileNotFoundError
         if ``path`` isn't a directory.
         """
         path = Path(path)

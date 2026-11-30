@@ -7,9 +7,10 @@
 # stdout and are unpacked into OUTPUT.
 #
 # Usage: submit.sh --input DIR --output DIR --pipeline-tools SPEC
-#                  --timeout-minutes N -- BUNDLE...
+#                  --timeout-minutes N -- PIPELINE...
 # INPUT holds repo/ (the checkout) and optionally config/ (policy.yml, setup.yml).
-# Exit code: run-e2e.sh's, i.e. the CLI's (0 pass, 1 blocks, 2 error), 124 timeout.
+# Exit code: run-e2e.sh's, i.e. the CLI's (0 all checks passed, 1 a check failed,
+# 2 the checks couldn't run), or 124 if it timed out.
 set -euo pipefail
 # shellcheck source=common.sh
 source "${BASH_SOURCE[0]%/*}/common.sh"
@@ -25,14 +26,14 @@ while [[ $# -gt 0 ]]; do
         *) die "unknown argument: $1" ;;
     esac
 done
-bundles=("$@")
+pipelines=("$@")
 
 [[ -d $input/repo ]] || die "--input must contain repo/"
 [[ -d $output ]] || die "--output must be an existing directory"
 valid_pipeline_tools_spec "$spec" || die "invalid --pipeline-tools: $spec"
 valid_minutes "$minutes" || die "invalid --timeout-minutes: $minutes"
-[[ ${#bundles[@]} -gt 0 ]] || die "no bundles given"
-for b in "${bundles[@]}"; do valid_bundle "$b" || die "invalid bundle: $b"; done
+[[ ${#pipelines[@]} -gt 0 ]] || die "no pipelines given"
+for b in "${pipelines[@]}"; do valid_pipeline "$b" || die "invalid pipeline: $b"; done
 
 input=$(realpath -- "$input") output=$(realpath -- "$output")
 cd /  # the job user can't enter the runner's directories
@@ -48,7 +49,7 @@ log "lock acquired"
 set +e
 tar -C "$input" -cf - . |
     sudo -n -u "$JOB_USER" "$PC_LIB/run-e2e.sh" \
-        --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "${bundles[@]}" |
+        --pipeline-tools "$spec" --timeout-minutes "$minutes" -- "${pipelines[@]}" |
     tar -C "$output" -xf - --no-same-owner --no-same-permissions
 status=("${PIPESTATUS[@]}")
 set -e

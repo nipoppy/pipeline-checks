@@ -16,8 +16,8 @@ from nipoppy.zenodo_api import ZenodoAPIError
 from nipoppy_pipeline_tools.bundle import Bundle, bundle_files, relative_path
 from nipoppy_pipeline_tools.checks import CheckContext, register_check
 from nipoppy_pipeline_tools.findings import (
-    BundleReport,
     Finding,
+    PipelineReport,
     TierStatus,
 )
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZenodoIds
@@ -31,12 +31,12 @@ ZENODO_IDS_FILENAME = "zenodo_ids.json"
 
 def _validated(
     check_id: str, bundle: Bundle, ctx: CheckContext
-) -> BundleReport | Finding:
+) -> PipelineReport | Finding:
     """Return the validated report's entry for ``bundle``, or a finding."""
     if ctx.validated_report is None:
         return Finding(check_id, "No validated report was given.")
     path = relative_path(bundle.path, ctx.repo_root)
-    for entry in ctx.validated_report.bundles:
+    for entry in ctx.validated_report.pipelines:
         if entry.path == path:
             return entry
     return Finding(check_id, f"The validated report has no entry for {path}.")

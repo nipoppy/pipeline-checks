@@ -1,4 +1,4 @@
-"""The ``convention/*`` checks: style rules for bundles."""
+"""The ``static/convention/*`` checks: style rules for bundles."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def _descriptors(bundle: Bundle):
     return read_json_files(bundle, load_config(bundle), "DESCRIPTOR_FILE")
 
 
-@register_check("convention/legacy-placeholders")
+@register_check("static/convention/legacy-placeholders")
 def check_legacy_placeholders(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report descriptor command lines with legacy container placeholders."""
     findings = []
@@ -43,7 +43,7 @@ def check_legacy_placeholders(bundle: Bundle, ctx: CheckContext) -> list[Finding
             if placeholder in command:
                 findings.append(
                     Finding(
-                        "convention/legacy-placeholders",
+                        "static/convention/legacy-placeholders",
                         f"Command line uses {placeholder}; Nipoppy adds the "
                         "container command itself.",
                         file=name,
@@ -53,7 +53,7 @@ def check_legacy_placeholders(bundle: Bundle, ctx: CheckContext) -> list[Finding
     return findings
 
 
-@register_check("convention/command-start")
+@register_check("static/convention/command-start")
 def check_command_start(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report command lines that don't start with the executable.
 
@@ -71,16 +71,16 @@ def check_command_start(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
             message = "Command line must start with the executable, not a value-key."
         else:
             continue
-        findings.append(Finding("convention/command-start", message, file=name))
+        findings.append(Finding("static/convention/command-start", message, file=name))
     return findings
 
 
-@register_check("convention/no-default-values")
+@register_check("static/convention/no-default-values")
 def check_no_default_values(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report descriptor inputs with a ``default-value``."""
     return [
         Finding(
-            "convention/no-default-values",
+            "static/convention/no-default-values",
             f"Input {input_.get('id')!r} has a default-value; set values in the "
             "invocation instead.",
             file=name,
@@ -92,12 +92,12 @@ def check_no_default_values(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     ]
 
 
-@register_check("convention/no-custom-nipoppy")
+@register_check("static/convention/no-custom-nipoppy")
 def check_no_custom_nipoppy(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report descriptors with a ``custom.nipoppy`` section."""
     return [
         Finding(
-            "convention/no-custom-nipoppy",
+            "static/convention/no-custom-nipoppy",
             "Descriptor has custom.nipoppy; put Nipoppy settings in config.json.",
             file=name,
         )
@@ -107,21 +107,21 @@ def check_no_custom_nipoppy(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     ]
 
 
-@register_check("convention/no-bind-flag")
+@register_check("static/convention/no-bind-flag")
 def check_no_bind_flag(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report ``--bind`` in ``config.json``."""
     if "--bind" not in (bundle.path / CONFIG_FILENAME).read_text():
         return []
     return [
         Finding(
-            "convention/no-bind-flag",
+            "static/convention/no-bind-flag",
             "config.json uses --bind; use CONTAINER_CONFIG.BIND_PATHS instead.",
             file=CONFIG_FILENAME,
         )
     ]
 
 
-@register_check("convention/update-status")
+@register_check("static/convention/update-status")
 def check_update_status(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report bidsification pipelines without exactly one UPDATE_STATUS step.
 
@@ -138,14 +138,14 @@ def check_update_status(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         return []
     return [
         Finding(
-            "convention/update-status",
+            "static/convention/update-status",
             f"Exactly one step must have UPDATE_STATUS true; found {count}.",
             file=CONFIG_FILENAME,
         )
     ]
 
 
-@register_check("convention/script-exists")
+@register_check("static/convention/script-exists")
 def check_script_exists(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report extraction invocations whose ``script_path`` isn't in a bundle.
 
@@ -164,7 +164,7 @@ def check_script_exists(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
             if config.CONTAINER_INFO == ContainerInfo():
                 findings.append(
                     Finding(
-                        "convention/script-exists",
+                        "static/convention/script-exists",
                         "Invocation has no script_path and the pipeline has no "
                         "container.",
                         file=name,
@@ -174,7 +174,7 @@ def check_script_exists(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         if not _script_found(script, config, bundle_dirs):
             findings.append(
                 Finding(
-                    "convention/script-exists",
+                    "static/convention/script-exists",
                     f"Script {script} isn't in this bundle or another bundle of "
                     f"the repo; it must be under {DPATH_PIPELINES}.",
                     file=name,
@@ -192,7 +192,7 @@ def _script_found(script: str, config, bundle_dirs: dict) -> bool:
     return bundle_dir is not None and bundle_dir.joinpath(*path.parts[2:]).is_file()
 
 
-@register_check("convention/unreferenced-files")
+@register_check("static/convention/unreferenced-files")
 def check_unreferenced_files(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report bundle files that nothing in the bundle refers to.
 
@@ -218,7 +218,7 @@ def check_unreferenced_files(bundle: Bundle, ctx: CheckContext) -> list[Finding]
                 referenced.add("/".join(path.parts[2:]))
     return [
         Finding(
-            "convention/unreferenced-files",
+            "static/convention/unreferenced-files",
             f"{path.name} isn't used by config.json or the step files.",
             file=path.name,
             subject=path.name,

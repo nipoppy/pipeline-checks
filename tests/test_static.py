@@ -115,14 +115,14 @@ class TestNipoppyChecks:
             (
                 {},
                 {"config.json": _config_without_schema_version()},
-                "nipoppy/config",
+                "static/nipoppy/config",
                 "config.json",
             ),
-            ({}, {"config.json": "{bad"}, "nipoppy/config", "config.json"),
+            ({}, {"config.json": "{bad"}, "static/nipoppy/config", "config.json"),
             (
                 {},
                 {"descriptor.json": {"name": "tool"}},
-                "nipoppy/descriptor",
+                "static/nipoppy/descriptor",
                 "descriptor.json",
             ),
             (
@@ -132,17 +132,22 @@ class TestNipoppyChecks:
                         **{"command-line": "[[NIPOPPY_X]] [IN]"}
                     )
                 },
-                "nipoppy/descriptor",
+                "static/nipoppy/descriptor",
                 "descriptor.json",
             ),
             (
                 {},
                 {"invocation.json": {"in": 1}},
-                "nipoppy/invocation",
+                "static/nipoppy/invocation",
                 "invocation.json",
             ),
-            ({}, {"invocation.json": None}, "nipoppy/invocation", "invocation.json"),
-            ({}, {"hpc.json": "{bad"}, "nipoppy/step-files", "hpc.json"),
+            (
+                {},
+                {"invocation.json": None},
+                "static/nipoppy/invocation",
+                "invocation.json",
+            ),
+            ({}, {"hpc.json": "{bad"}, "static/nipoppy/step-files", "hpc.json"),
         ],
     )
     def test_nipoppy_error_goes_to_its_check(
@@ -150,12 +155,14 @@ class TestNipoppyChecks:
     ):
         bundle = make_bundle(tmp_path, config=config, files=files)
         result = run_tier(Tier.STATIC, bundle, context(tmp_path))
-        nipoppy = [f for f in result.findings if f.check_id.startswith("nipoppy/")]
+        nipoppy = [
+            f for f in result.findings if f.check_id.startswith("static/nipoppy/")
+        ]
         assert [(f.check_id, f.file) for f in nipoppy] == [(check_id, file)]
         assert str(bundle.path.resolve()) not in nipoppy[0].message
-        if check_id != "nipoppy/config":
-            assert "nipoppy/config" in result.checks_run
-        assert "nipoppy/bundle-layout" in result.skipped_checks
+        if check_id != "static/nipoppy/config":
+            assert "static/nipoppy/config" in result.checks_run
+        assert "static/nipoppy/pipeline-layout" in result.skipped_checks
 
     def test_subdirectory_is_a_layout_error(self, tmp_path):
         bundle = make_bundle(tmp_path)
@@ -362,7 +369,7 @@ def _exempt(bundle, tmp_path, findings, subject, **policy):
         exemptions=[
             Exemption(
                 check_id=findings[0].check_id,
-                bundle="pipelines/processing/tool-1.0.0",
+                pipeline="pipelines/processing/tool-1.0.0",
                 subject=subject,
                 reason="reviewed",
             )

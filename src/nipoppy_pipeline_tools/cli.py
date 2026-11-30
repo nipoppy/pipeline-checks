@@ -1,7 +1,7 @@
 """Command-line interface: ``nipoppy-pipeline-tools``.
 
-Exit codes: 0 if nothing blocks, 1 if any finding blocks, 2 for usage, setup or
-internal errors.
+Exit codes: 0 if all checks passed, 1 if a check failed, 2 if the checks couldn't
+run (invalid input or an internal error).
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from nipoppy_pipeline_tools.config import (
     ChecksConfig,
     load_config,
 )
-from nipoppy_pipeline_tools.findings import TIER_ORDER, BundleReport, Report, Tier
+from nipoppy_pipeline_tools.findings import TIER_ORDER, PipelineReport, Report, Tier
 from nipoppy_pipeline_tools.sync import (
     DEFAULT_MIRROR,
     Mirror,
@@ -119,19 +119,21 @@ def _publication_options(function):
                 "--zenodo-ids",
                 "zenodo_ids_path",
                 type=click.Path(dir_okay=False, path_type=Path),
-                help="zenodo_ids.json for publication/latest-base. Default: "
-                "<repo root>/zenodo_ids.json.",
+                show_default="<repo root>/zenodo_ids.json",
+                help="File that maps pipeline directories to their Zenodo records, "
+                "used to check that the pipeline is based on the latest Zenodo "
+                "version.",
             ),
             click.option(
                 "--default-branch",
                 default="main",
-                show_default=True,
-                help="Branch that publication/clean-tree requires HEAD to be on.",
+                help="Branch the repo must be on to publish.",
             ),
             click.option(
                 "--no-clean-tree-check",
                 is_flag=True,
-                help="Skip publication/clean-tree, e.g. in CI on a fresh checkout.",
+                help="Don't require the default branch and a pipeline without "
+                "uncommitted changes, e.g. in CI on a fresh checkout.",
             ),
         ]
     ):
@@ -148,44 +150,50 @@ def _load_report(path: Path | None) -> Report | None:
         raise SetupError(f"--validated-report {path}: {error}") from None
 
 
-@click.group()
+@click.group(context_settings={"show_default": True})
 @click.version_option(__version__)
 def main() -> None:
-    """Validate Nipoppy pipeline config bundles and publish them."""
+    """Validate, publish and update Nipoppy pipeline configs.
+
+    Each pipeline is a directory with the config files of one pipeline version
+    (config.json, descriptors, invocations, tracker files), as uploaded to Zenodo.
+    """
 
 
 @main.command()
-@click.argument("bundles", nargs=-1)
+@click.argument("bundles", nargs=-1, metavar="[PIPELINES]...")
 @click.option(
     "--tiers",
     default="static,simulation",
-    show_default=True,
     callback=_parse_tiers,
-    help=f"Comma-separated tiers to run. Tiers: {TIER_NAMES}.",
+    help=f"Comma-separated tiers to run, from: {TIER_NAMES}.",
 )
 @click.option(
     "--repo-root",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     default=".",
-    show_default=True,
-    help="Repo root. Bundle globs are relative to it, and bundles must be inside it.",
+    help="Repo root. pipeline_globs in setup.yml is relative to it, and pipelines "
+    "must be inside it.",
 )
 @click.option(
     "--config-dir",
     type=click.Path(file_okay=False, path_type=Path),
-    help=f"Directory with policy.yml and setup.yml. Default: <repo root>/"
-    f"{CONFIG_DIRNAME}. Missing files mean default settings.",
+    show_default=f"<repo root>/{CONFIG_DIRNAME}",
+    help="Directory with policy.yml and setup.yml. Missing files mean default "
+    "settings.",
 )
 @click.option(
     "--reference",
-    help="Reference bundle directory for the command-line diff. Only valid with a "
-    "single bundle. Default: the reference in setup.yml, then the previous version.",
+    show_default="the reference in setup.yml, else the previous version of the "
+    "same pipeline in the repo",
+    help="Pipeline directory whose rendered command lines the simulation tier "
+    "compares against. Only valid with a single pipeline.",
 )
 @click.option(
     "--work-dir",
     type=click.Path(file_okay=False, path_type=Path),
-    help="Directory for temporary studies and logs. Default: a temporary directory "
-    "that is deleted afterwards.",
+    show_default="a temporary directory, deleted afterwards",
+    help="Directory for temporary studies and logs.",
 )
 @click.option(
     "--report",
@@ -202,14 +210,15 @@ def main() -> None:
 @click.option(
     "--changed-since",
     metavar="REF",
-    help="Only check bundles with files changed since git ref REF (compared from "
-    "the merge base, including uncommitted changes). No changed bundles is not "
-    "an error.",
+    help="Only check pipelines with files changed since git ref REF, e.g. a pull "
+    "request's base branch. Uncommitted changes count. If no pipeline changed, "
+    "nothing is checked and the exit code is 0.",
 )
 @click.option(
     "--validated-report",
     type=click.Path(dir_okay=False, exists=True, path_type=Path),
-    help="Report of the validation being published, read by the publication tier.",
+    help="JSON report of an earlier check run on the same files. Only used by "
+    "the publication tier, which requires that its required tiers passed there.",
 )
 @_publication_options
 def check(
@@ -227,10 +236,24 @@ def check(
     default_branch: str,
     no_clean_tree_check: bool,
 ) -> None:
-    """Run validation tiers on BUNDLES and write a report.
+    """Run validation tiers on PIPELINES and print or write a report.
 
-    BUNDLES are bundle directories inside the repo root. Default: every bundle
-    matched by bundle_globs in setup.yml.
+    PIPELINES are pipeline directories inside the repo root. If none are given,
+    every pipeline matched by pipeline_globs in setup.yml is checked.
+
+    \b
+    Tiers:
+      static         read the files: Nipoppy's validation, conventions, safety
+      simulation     render every step's command line in a temporary study
+      end-to-end     run the pipeline on test data (end-to-end runner VM only)
+      publication    pre-upload checks; normally run by the publish command
+      compatibility  check against another Nipoppy version; never fails
+
+    \b
+    Exit codes:
+      0  all checks passed; the report may still list warnings
+      1  at least one check failed
+      2  the checks couldn't run: invalid input or an internal error
     """
     _require_parent(report_path, "--report")
     _require_parent(markdown_path, "--markdown")
@@ -239,19 +262,19 @@ def check(
     config_dir = config_dir or repo_root / CONFIG_DIRNAME
     try:
         config = load_config(config_dir)
-        all_bundles = discover_bundles(repo_root, config.setup.bundle_globs)
+        all_bundles = discover_bundles(repo_root, config.setup.pipeline_globs)
         if any(b.startswith("zenodo:") for b in bundles):
-            raise SetupError("zenodo:<id> bundles aren't supported yet.")
+            raise SetupError("zenodo:<id> pipelines aren't supported yet.")
         selected = [Bundle.from_dir(b) for b in bundles] if bundles else all_bundles
         bundle_paths = {b.path: relative_path(b.path, repo_root) for b in selected}
     except (ValueError, FileNotFoundError) as error:
         raise SetupError(str(error)) from None
     if not selected:
         raise SetupError(
-            f"No bundles found under {repo_root} for {config.setup.bundle_globs}."
+            f"No pipelines found under {repo_root} for {config.setup.pipeline_globs}."
         )
     if reference and len(selected) != 1:
-        raise SetupError("--reference needs exactly one bundle.")
+        raise SetupError("--reference needs exactly one pipeline.")
     if changed_since:
         changed = _changed_files(repo_root, changed_since)
         selected = [
@@ -260,7 +283,7 @@ def check(
             if any(_is_under(f, bundle_paths[b.path]) for f in changed)
         ]
         if not selected:
-            click.echo(f"No bundles changed since {changed_since}; nothing to check.")
+            click.echo(f"No pipelines changed since {changed_since}; nothing to check.")
     publication = _publication_context(
         _load_report(validated_report),
         zenodo_ids_path,
@@ -321,7 +344,7 @@ def _run(
         if loaded is None
     ]
     warnings.extend(
-        f"Setup entry matches no bundle: {entry}"
+        f"Setup entry matches no pipeline: {entry}"
         for entry in config.setup.unmatched_entries(
             {(b.pipeline_name, b.pipeline_version) for b in all_bundles}
         )
@@ -369,8 +392,8 @@ def _run(
         try:
             files = bundle_files(bundle.path)
         except ValueError:
-            files = None  # nipoppy/bundle-layout reports the subdirectory
-        bundle_report = BundleReport(
+            files = None  # static/nipoppy/pipeline-layout reports the subdirectory
+        bundle_report = PipelineReport(
             path=bundle_paths[bundle.path],
             pipeline_type=bundle.pipeline_type.value if bundle.pipeline_type else "",
             pipeline_name=bundle.pipeline_name,
@@ -385,7 +408,7 @@ def _run(
             for tier in TIER_ORDER
             if tier in ctx.prior_results
         }
-        report.bundles.append(bundle_report)
+        report.pipelines.append(bundle_report)
     return report
 
 
@@ -409,8 +432,8 @@ def _add_end_to_end(report: Report, end_to_end: Report) -> None:
     Raises SetupError if the report has no end-to-end result for the bundle or
     was made on different files.
     """
-    entry = report.bundles[0]
-    for other in end_to_end.bundles:
+    entry = report.pipelines[0]
+    for other in end_to_end.pipelines:
         if other.path != entry.path:
             continue
         result = other.tiers.get(Tier.END_TO_END.value)
@@ -430,7 +453,7 @@ def _add_end_to_end(report: Report, end_to_end: Report) -> None:
 def _blocking_lines(report: Report) -> list[str]:
     return [
         f"  {bundle.path}: {finding.check_id}: {finding.message}"
-        for bundle in report.bundles
+        for bundle in report.pipelines
         for result in bundle.tiers.values()
         for finding in result.findings
         if finding.blocking
@@ -438,32 +461,43 @@ def _blocking_lines(report: Report) -> list[str]:
 
 
 @main.command()
-@click.argument("bundle", type=click.Path(file_okay=False, path_type=Path))
+@click.argument(
+    "bundle", metavar="PIPELINE", type=click.Path(file_okay=False, path_type=Path)
+)
 @click.option(
-    "--password-file",
+    "--zenodo-token-file",
     type=click.Path(dir_okay=False, exists=True, path_type=Path),
     required=True,
-    help="File with your Zenodo token.",
+    help="File containing your Zenodo personal access token (scopes "
+    "deposit:write and deposit:actions).",
 )
-@click.option("--zenodo-id", help="Concept or record id to publish a new version of.")
-@click.option("--community", is_flag=True, help="Request Nipoppy community inclusion.")
+@click.option(
+    "--zenodo-id",
+    show_default="create a new record",
+    help="Zenodo record (or concept) id to publish a new version of.",
+)
+@click.option(
+    "--community",
+    is_flag=True,
+    help="Also request inclusion in the Nipoppy Zenodo community.",
+)
 @click.option(
     "--repo-root",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     default=".",
-    show_default=True,
-    help="Repo root. BUNDLE must be inside it.",
+    help="Repo root. PIPELINE must be inside it.",
 )
 @click.option(
     "--config-dir",
     type=click.Path(file_okay=False, path_type=Path),
-    help=f"Directory with policy.yml and setup.yml. Default: <repo root>/"
-    f"{CONFIG_DIRNAME}.",
+    show_default=f"<repo root>/{CONFIG_DIRNAME}",
+    help="Directory with policy.yml and setup.yml.",
 )
 @click.option(
     "--work-dir",
     type=click.Path(file_okay=False, path_type=Path),
-    help="Directory for temporary studies and logs. Default: a temporary directory.",
+    show_default="a temporary directory, deleted afterwards",
+    help="Directory for temporary studies and logs.",
 )
 @click.option(
     "--report",
@@ -474,14 +508,15 @@ def _blocking_lines(report: Report) -> list[str]:
 @click.option(
     "--end-to-end-report",
     type=click.Path(dir_okay=False, exists=True, path_type=Path),
-    help="Report with the end-to-end result for BUNDLE. Needed when policy.yml "
-    "requires end-to-end; its file checksums must match the bundle.",
+    help="JSON report of a check --tiers end-to-end run on PIPELINE. Needed when "
+    "required_tiers in policy.yml includes end-to-end. It must have been made on "
+    "the same files.",
 )
 @click.option("--yes", is_flag=True, help="Don't ask for confirmation before upload.")
 @_publication_options
 def publish(
     bundle: Path,
-    password_file: Path,
+    zenodo_token_file: Path,
     zenodo_id: str | None,
     community: bool,
     repo_root: Path,
@@ -494,10 +529,20 @@ def publish(
     default_branch: str,
     no_clean_tree_check: bool,
 ) -> None:
-    """Check BUNDLE, then upload it with nipoppy pipeline upload and your token.
+    """Check PIPELINE, then upload it to Zenodo with your token.
 
-    Runs the static and simulation tiers, then the publication tier on their
-    report. Nothing is uploaded if a finding blocks. The upload is permanent.
+    Runs the static and simulation tiers, then the publication tier: the files
+    are unchanged since validation, the tiers required by policy.yml passed, the
+    pipeline's Zenodo record in zenodo_ids.json is the latest version, and the
+    repo is on the default branch with no uncommitted changes in PIPELINE. Nothing is
+    uploaded if any check fails. The upload uses nipoppy pipeline upload, is
+    permanent and publishes immediately.
+
+    \b
+    Exit codes:
+      0  uploaded
+      1  a check failed; nothing was uploaded
+      2  invalid input, or the upload failed
     """
     _require_parent(report_path, "--report")
     if config_dir is not None and not config_dir.is_dir():
@@ -506,7 +551,7 @@ def publish(
     e2e_report = _load_report(end_to_end_report)
     try:
         config = load_config(config_dir)
-        all_bundles = discover_bundles(repo_root, config.setup.bundle_globs)
+        all_bundles = discover_bundles(repo_root, config.setup.pipeline_globs)
         selected = Bundle.from_dir(bundle)
         bundle_paths = {selected.path: relative_path(selected.path, repo_root)}
     except (ValueError, FileNotFoundError) as error:
@@ -550,16 +595,16 @@ def publish(
     report.tiers_requested = [t.value for t in (Tier.STATIC, Tier.SIMULATION)] + [
         Tier.PUBLICATION.value
     ]
-    for entry, published in zip(report.bundles, publication.bundles, strict=True):
+    for entry, published in zip(report.pipelines, publication.pipelines, strict=True):
         entry.tiers.update(published.tiers)
     if report_path:
         report.write_json(report_path)
     if report.blocking:
-        click.echo("Not publishing; these findings block:", err=True)
+        click.echo("Not publishing; these checks failed:", err=True)
         click.echo("\n".join(_blocking_lines(report)), err=True)
         raise SystemExit(EXIT_BLOCKING)
 
-    entry = report.bundles[0]
+    entry = report.pipelines[0]
     click.echo(
         f"All checks passed for {entry.path} "
         f"({entry.pipeline_name} {entry.pipeline_version})."
@@ -576,7 +621,7 @@ def publish(
 
     workflow = PipelineUploadWorkflow(
         dpath_pipeline=selected.path,
-        zenodo_api=ZenodoClient(password_file=password_file),
+        zenodo_api=ZenodoClient(password_file=zenodo_token_file),
         record_id=zenodo_id,
         assume_yes=True,
         community=community,
@@ -595,21 +640,20 @@ def publish(
     "--repo-root",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     default=".",
-    show_default=True,
-    help="Repo root. Bundle globs and --zenodo-ids are relative to it.",
+    help="Repo root. pipeline_globs in setup.yml and --zenodo-ids are relative to it.",
 )
 @click.option(
     "--mirror",
     default=DEFAULT_MIRROR,
-    show_default=True,
-    help="Local checkout of pipeline-store-mirror, or base URL of its raw files.",
+    help="Local checkout of the pipeline-store-mirror repo, or the base URL of "
+    "its raw files.",
 )
 @click.option(
     "--zenodo-ids",
     type=click.Path(dir_okay=False, path_type=Path),
     default="zenodo_ids.json",
-    show_default=True,
-    help="zenodo_ids.json, relative to the repo root.",
+    help="File that maps pipeline directories to their Zenodo records, relative "
+    "to the repo root. Created if missing.",
 )
 @click.option(
     "--dry-run", is_flag=True, help="Report what would change; write nothing."
@@ -627,9 +671,25 @@ def pull_command(
     dry_run: bool,
     summary_path: Path | None,
 ) -> None:
-    """Update bundles and zenodo_ids.json from the mirror, without calling Zenodo.
+    """Update the repo's pipelines from Zenodo through the mirror.
 
-    Exits 0 after printing a summary; non-zero only for errors.
+    The mirror is the pipeline-store-mirror repo, a copy of every Nipoppy record
+    on Zenodo; Zenodo itself is not called.
+
+    \b
+    For each pipeline listed in the --zenodo-ids file:
+      - a newer Zenodo version of the same pipeline version replaces its files;
+      - unpublished local changes, and records removed from Zenodo, are only
+        reported.
+    A pipeline not yet in the file is added when its files match exactly one
+    Zenodo record of the same pipeline version.
+
+    Prints a Markdown summary.
+
+    \b
+    Exit codes:
+      0  done, including when nothing changed
+      2  the mirror or zenodo_ids.json couldn't be read
     """
     _require_parent(summary_path, "--summary")
     try:
@@ -638,7 +698,7 @@ def pull_command(
             repo_root,
             Mirror(mirror),
             repo_root / zenodo_ids,
-            config.setup.bundle_globs,
+            config.setup.pipeline_globs,
             dry_run=dry_run,
         )
     except (SyncError, ValueError) as error:

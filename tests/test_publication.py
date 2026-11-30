@@ -16,7 +16,7 @@ from nipoppy_pipeline_tools.checks import REGISTRY, CheckContext, run_tier
 from nipoppy_pipeline_tools.checks import publication as pub
 from nipoppy_pipeline_tools.config import ChecksConfig, Policy
 from nipoppy_pipeline_tools.findings import (
-    BundleReport,
+    PipelineReport,
     Report,
     Tier,
     TierResult,
@@ -61,8 +61,8 @@ def make_report(bundle: Bundle, statuses=None, files="current") -> Report:
         tool_version="0",
         nipoppy_version="0",
         tiers_requested=[],
-        bundles=[
-            BundleReport(
+        pipelines=[
+            PipelineReport(
                 path=BUNDLE_PATH,
                 pipeline_type="processing",
                 pipeline_name="tool",
@@ -145,7 +145,7 @@ class TestUnchangedFiles:
 
     def test_bundle_not_in_report(self, repo, bundle):
         report = make_report(bundle)
-        report.bundles[0].path = "elsewhere"
+        report.pipelines[0].path = "elsewhere"
         assert run(self.check_id, bundle, make_ctx(repo, bundle, report))
 
     def test_report_without_files(self, repo, bundle):
@@ -312,7 +312,7 @@ def publish(repo, tmp_path, monkeypatch):
                 str(repo / BUNDLE_PATH),
                 "--repo-root",
                 str(repo),
-                "--password-file",
+                "--zenodo-token-file",
                 str(token),
                 *args,
             ],
@@ -405,7 +405,7 @@ class TestPublish:
         path = tmp_path / "report.json"
         assert publish("--yes", "--report", str(path)).exit_code == 0
         report = Report.read_json(path)
-        assert set(report.bundles[0].tiers) == {"static", "simulation", "publication"}
+        assert set(report.pipelines[0].tiers) == {"static", "simulation", "publication"}
 
 
 class TestCheckOption:

@@ -159,7 +159,7 @@ def apply_policy(findings: list[Finding], bundle: Bundle, ctx: CheckContext) -> 
             and finding.subject is not None
             and any(
                 e.check_id == finding.check_id
-                and e.bundle == bundle_path
+                and e.pipeline == bundle_path
                 and e.subject == finding.subject
                 for e in ctx.config.policy.exemptions
             )
@@ -245,7 +245,7 @@ def _end_to_end_blocker(bundle: Bundle, ctx: CheckContext) -> str | None:
         & (SAFETY_CHECK_IDS | {CRASH_CHECK_ID})
     )
     if unsafe:
-        return f"{unsafe} block."
+        return f"{unsafe} failed."
     return None
 
 

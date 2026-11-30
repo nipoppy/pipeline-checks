@@ -1,4 +1,4 @@
-"""The ``nipoppy/*`` checks: Nipoppy's own bundle validation.
+"""The ``static/nipoppy/*`` checks: Nipoppy's own bundle validation.
 
 ``check_pipeline_bundle(strict=True)`` stops at the first error. The error is
 reported under the check id of the Nipoppy validation function that raised it.
@@ -20,11 +20,11 @@ from nipoppy_pipeline_tools.checks import CheckContext, SkipCheck, register_chec
 from nipoppy_pipeline_tools.findings import Finding
 
 CONFIG, DESCRIPTOR, INVOCATION, STEP_FILES, LAYOUT = (
-    "nipoppy/config",
-    "nipoppy/descriptor",
-    "nipoppy/invocation",
-    "nipoppy/step-files",
-    "nipoppy/bundle-layout",
+    "static/nipoppy/config",
+    "static/nipoppy/descriptor",
+    "static/nipoppy/invocation",
+    "static/nipoppy/step-files",
+    "static/nipoppy/pipeline-layout",
 )
 
 # Check id of each function in nipoppy.pipeline_validation that can raise.
@@ -84,7 +84,7 @@ def _validate(path: Path, fingerprint: tuple) -> NipoppyError | None:
 def _origin(traceback: TracebackType | None, bundle_dir: Path) -> tuple[str, str]:
     """Return the check id and bundle file of the innermost validation stage.
 
-    Errors from an unknown stage go to ``nipoppy/config``.
+    Errors from an unknown stage go to ``static/nipoppy/config``.
     """
     check_id, file = CONFIG, CONFIG_FILENAME
     while traceback is not None:

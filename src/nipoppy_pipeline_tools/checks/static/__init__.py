@@ -1,4 +1,4 @@
-"""Static tier: nipoppy/*, convention/* and safety/* checks.
+"""Static tier: static/nipoppy/*, static/convention/* and static/safety/* checks.
 
 Importing this package registers the checks of its modules.
 """

@@ -1,5 +1,5 @@
-# Inputs for running the checks. Bots may edit this file.
-bundle_globs:
+# Inputs for running the checks.
+pipeline_globs:
   - pipelines/*/*
 e2e_defaults:
   timeout_minutes: 720

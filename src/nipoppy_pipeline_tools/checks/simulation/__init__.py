@@ -74,7 +74,7 @@ def check_runs(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         return [
             Finding(
                 "simulation/runs",
-                f"{loaded.error} See the nipoppy/* findings of the static tier "
+                f"{loaded.error} See the static/nipoppy/* findings of the static tier "
                 "for details.",
                 file=CONFIG_FILENAME,
             )

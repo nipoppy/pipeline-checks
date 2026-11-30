@@ -5,11 +5,11 @@ These are the interfaces and file formats the package is built on. Change them h
 | Contract | File | Used by |
 | --- | --- | --- |
 | Tiers, findings, tier results, JSON report, tier output keys | `src/nipoppy_pipeline_tools/findings.py` | every tier, the publication gate, CI summaries |
-| Check ids, tiers, default severities, policy sets | `src/nipoppy_pipeline_tools/catalog.py` | all checks, reviewers |
+| Check IDs, tiers, default severities, policy sets | `src/nipoppy_pipeline_tools/catalog.py` | all checks, reviewers |
 | `.pipeline-tools/policy.yml` and `setup.yml` | `src/nipoppy_pipeline_tools/config.py`, `examples/.pipeline-tools/` | every repo |
 | Check registry, policy, tier runner | `src/nipoppy_pipeline_tools/checks/__init__.py` | all checks |
-| Image normalization and allowlist matching | `src/nipoppy_pipeline_tools/images.py` | `safety/image-registry`, `simulation/image-digest` |
-| Bundle discovery, paths, hash, reference resolution | `src/nipoppy_pipeline_tools/bundle.py` | CLI, gates, sync |
+| Image normalization and allowlist matching | `src/nipoppy_pipeline_tools/images.py` | `static/safety/image-registry`, `simulation/image-digest` |
+| Pipeline discovery, paths, hash, reference resolution | `src/nipoppy_pipeline_tools/bundle.py` | CLI, gates, sync |
 | Mirror layout (`zenodo-record.json` next to an untouched `files/`), `index.json` | `src/nipoppy_pipeline_tools/schemas/mirror.py` | mirror, sync |
 | `zenodo_ids.json` in authoring repos | `src/nipoppy_pipeline_tools/schemas/zenodo_ids.py` | sync, publish helper |
 | Markdown summary | `src/nipoppy_pipeline_tools/markdown.py` | PR comments, job summaries |
@@ -22,32 +22,30 @@ They run in this order, whatever order `--tiers` gives:
 
 | Tier | What it does |
 | --- | --- |
-| `static` | Reads the bundle's files; nothing runs |
-| `simulation` | Installs the bundle in a temporary study and renders each step's command with Nipoppy's `--simulate`; no container runs |
+| `static` | Reads the pipeline's files; nothing runs |
+| `simulation` | Installs the pipeline in a temporary study and renders each step's command with Nipoppy's `--simulate`; no container runs |
 | `end-to-end` | Runs the pipeline on test data on the VM |
 | `publication` | Checks right before `nipoppy pipeline upload` |
 | `compatibility` | Nipoppy validation warnings (e.g. deprecations) and deprecation rules, with whichever Nipoppy is installed; CI also runs it against upcoming Nipoppy. Report only |
 
-A tier is SKIPPED, never PASSED, when it has no registered checks or a check raises `SkipTier` (a precondition of the whole tier isn't met). A check that can't run on one bundle raises `SkipCheck`; the other checks still run and the result lists it under `skipped_checks`. Only PASSED counts as passing. The `compatibility` tier is report only: its result never changes the exit code.
+A tier is SKIPPED, never PASSED, when it has no registered checks or a check raises `SkipTier` (a precondition of the whole tier isn't met). A check that can't run on one pipeline raises `SkipCheck`; the other checks still run and the result lists it under `skipped_checks`. Only PASSED counts as passing. The `compatibility` tier is report only: its result never changes the exit code.
 
-The end-to-end tier runs a container only if every `safety/*` check ran in the static tier and none blocks. The static tier runs first if it wasn't requested, and its result is included in the report.
+The end-to-end tier runs a container only if every `static/safety/*` check ran in the static tier and none failed. The static tier runs first if it wasn't requested, and its result is included in the report.
 
-## Check ids
+## Check IDs
 
-Check ids are `<category>/<name>`, listed in `catalog.py`. The static tier has three categories, each with its own rule:
+Check IDs are `<tier>/<name>`, listed in `catalog.py`, e.g. `simulation/command-diff`. Static IDs add a category, `static/<category>/<name>`, and each category has its own rule:
 
 | Category | Rule |
 | --- | --- |
-| `nipoppy/*` | Nipoppy's own bundle validation. Always blocks. |
-| `convention/*` | Style rules. Warnings; `policy.yml` can change their severity. |
-| `safety/*` | Blocks. Only a reviewed exemption in `policy.yml` bypasses it. A blocking safety finding stops the end-to-end tier from running a container. |
+| `static/nipoppy/*` | Nipoppy's own pipeline validation. Errors always fail. |
+| `static/convention/*` | Style rules. Warnings; `policy.yml` can change their severity. |
+| `static/safety/*` | Errors fail. Only a reviewed exemption in `policy.yml` bypasses them. A failing safety check stops the end-to-end tier from running a container. |
 
 Safety check scope:
 
-- `safety/image-registry` checks `CONTAINER_INFO.URI` and each descriptor's `container-image`.
-- `safety/mount-paths` checks `BIND_PATHS`, `ENV_VARS` and bind flags in `CONTAINER_CONFIG.ARGS` (`--bind`, `-B`, `-v`, `--volume`, `--mount`), at config and step level. The host side must start with a `[[NIPOPPY_*]]` path or a pipeline variable declared in `VARIABLES` (its value is set by the study, not the bundle).
-
-Checks in the other tiers use the tier name as the category, e.g. `simulation/command-diff`, `end-to-end/tracker`.
+- `static/safety/image-registry` checks `CONTAINER_INFO.URI` and each descriptor's `container-image`.
+- `static/safety/mount-paths` checks `BIND_PATHS`, `ENV_VARS` and bind flags in `CONTAINER_CONFIG.ARGS` (`--bind`, `-B`, `-v`, `--volume`, `--mount`), at config and step level. The host side must start with a `[[NIPOPPY_*]]` path or a pipeline variable declared in `VARIABLES` (its value is set by the study, not the pipeline).
 
 ## Configuration
 
@@ -56,7 +54,7 @@ Two files in `<repo root>/.pipeline-tools/`. A missing file means default settin
 | File | Contents | Who edits it |
 | --- | --- | --- |
 | `policy.yml` | `registry_allowlist`, `fail_on_warning`, `severity_overrides`, `script_pipelines`, `exemptions`, `required_tiers` | Maintainers only; protect with CODEOWNERS |
-| `setup.yml` | `bundle_globs`, `mirror_path`, `e2e_defaults`, `pipelines` | Maintainers and bots |
+| `setup.yml` | `pipeline_globs`, `mirror_path`, `e2e_defaults`, `pipelines` | Maintainers and bots |
 
 Per-pipeline setup is keyed by pipeline name. An entry under `versions:` replaces the pipeline-level setup for that version. Names and versions are never parsed from strings.
 
@@ -64,21 +62,21 @@ Pipeline `variables` are one set for both the simulation and end-to-end tiers. V
 
 A pipeline entry applies to every pipeline type with that name. Use `versions:` to give same-named pipelines of different types different setups.
 
-`bundle_globs` and `reference` must be relative to the repo root, without `..`. Bundles must be inside the repo root. In a git repo, discovery skips bundles whose `config.json` isn't tracked by git.
+`pipeline_globs` and `reference` must be relative to the repo root, without `..`. Pipelines must be inside the repo root. In a git repo, discovery skips pipelines whose `config.json` isn't tracked by git.
 
-End-to-end test data is set in `e2e.data`, with a `type`. The only type so far is `openneuro` (`dataset_id`, `dataset_version`); new types are added to the same field. `e2e.participant_id` and `e2e.session_id` choose what to run; `e2e.steps` the steps (default: every step with a descriptor or invocation file, in bundle order). `e2e.invocation_overrides` maps a step name to Boutiques input ids and values that are merged (top-level keys replace) over that step's invocation in the study's installed copy of the bundle, for the real run only; the file is restored afterwards. Bidsification and extraction pipelines aren't supported by the end-to-end tier yet.
+End-to-end test data is set in `e2e.data`, with a `type`. The only type so far is `openneuro` (`dataset_id`, `dataset_version`); new types are added to the same field. `e2e.participant_id` and `e2e.session_id` choose what to run; `e2e.steps` the steps (default: every step with a descriptor or invocation file, in pipeline order). `e2e.invocation_overrides` maps a step name to Boutiques input ids and values that are merged (top-level keys replace) over that step's invocation in the study's installed copy of the pipeline, for the real run only; the file is restored afterwards. Bidsification and extraction pipelines aren't supported by the end-to-end tier yet.
 
 ## Policy
 
 - The runner sets each finding's severity from the catalog; a check can't choose it.
-- `severity_overrides` apply to `convention/*` only. Other ids are rejected when the file loads.
-- A finding is exempted if an exemption matches its check id, bundle path and `subject` exactly. Only `safety/*` can be exempted.
-- Errors block unless exempted. Warnings block only with `fail_on_warning: true`. Info never blocks.
-- A check that crashes (including `SystemExit`), returns something other than a list of findings, or reports another check's id produces a `crash` finding. It always blocks and can't be overridden or exempted.
+- `severity_overrides` apply to `static/convention/*` only. Other ids are rejected when the file loads.
+- A finding is exempted if an exemption matches its check ID, pipeline path and `subject` exactly. Only `static/safety/*` can be exempted.
+- An error makes its check fail unless exempted. A warning does so only with `fail_on_warning: true`. Info never does. In the code, such a finding has `blocking` set.
+- A check that crashes (including `SystemExit`), returns something other than a list of findings, or reports another check's id produces a `crash` finding. It always fails and can't be overridden or exempted.
 
 ## Report
 
-The JSON report records the tool and Nipoppy versions, the tiers requested, the git commit and whether the working tree had uncommitted changes, and the sha256 of `policy.yml` and `setup.yml`. Bundle paths are relative to the repo root. Each tier result lists the checks that ran (`checks_run`) and those that skipped themselves (`skipped_checks`). Tier outputs go in `extras`, with the keys defined by `SimulationExtras` and `EndToEndExtras`; end-to-end outputs are per step. In simulation outputs, `rendered_commands` holds each step's full command line and `container_command` only its container part; `command_diff` holds, per step, newline-separated lines starting with `+` (flag added), `-` (removed) or `~` (value changed), or `no changes`. `Report.to_markdown()` (see `markdown.py`) returns a summary for PR comments and job summaries: provenance (tool and Nipoppy versions, commit, uncommitted-changes flag), a table of bundles by tier (passed, failed with its blocking count, skipped with the reason), blocking findings (check id, file, message), non-blocking warnings (exempted findings left out), then collapsible `<details>` blocks for `command_diff` and end-to-end step results. It stays under 60,000 characters, below GitHub's 65,536 limit: at most 100 table rows, messages cut at 500 characters, and later sections get only what earlier ones leave, each cut with a "more not shown" note. Readers ignore unknown fields and refuse a different major `schema_version`. A new tier, status or severity value needs a new major version, because older readers reject unknown values.
+The JSON report records the tool and Nipoppy versions, the tiers requested, the git commit and whether the working tree had uncommitted changes, and the sha256 of `policy.yml` and `setup.yml`. Pipeline paths are relative to the repo root. Each tier result lists the checks that ran (`checks_run`) and those that skipped themselves (`skipped_checks`). Tier outputs go in `extras`, with the keys defined by `SimulationExtras` and `EndToEndExtras`; end-to-end outputs are per step. In simulation outputs, `rendered_commands` holds each step's full command line and `container_command` only its container part; `command_diff` holds, per step, newline-separated lines starting with `+` (flag added), `-` (removed) or `~` (value changed), or `no changes`. `Report.to_markdown()` (see `markdown.py`) returns a summary for PR comments and job summaries: provenance (tool and Nipoppy versions, commit, uncommitted-changes flag), a table of pipelines by tier (passed, failed with its number of failing findings, skipped with the reason), failures (check ID, file, message), other warnings (exempted findings left out), then collapsible `<details>` blocks for `command_diff` and end-to-end step results. It stays under 60,000 characters, below GitHub's 65,536 limit: at most 100 table rows, messages cut at 500 characters, and later sections get only what earlier ones leave, each cut with a "more not shown" note. Readers ignore unknown fields and refuse a different major `schema_version`. A new tier, status or severity value needs a new major version, because older readers reject unknown values.
 
 ## Images
 
@@ -104,10 +102,10 @@ Missing pieces live in the subclass until they are added to `ZenodoAPI` in Nipop
 ## CLI
 
 ```console
-nipoppy-pipeline-tools check [BUNDLE ...] --tiers static,simulation \
+nipoppy-pipeline-tools check [PIPELINE ...] --tiers static,simulation \
   --repo-root . --config-dir .pipeline-tools --reference <dir> \
   --work-dir <dir> --report report.json
-nipoppy-pipeline-tools publish <bundle> --password-file <token file> \
+nipoppy-pipeline-tools publish <pipeline> --zenodo-token-file <token file> \
   [--zenodo-id <id>] [--community] [--yes] [--end-to-end-report <report.json>]
 ```
 
@@ -115,54 +113,54 @@ nipoppy-pipeline-tools publish <bundle> --password-file <token file> \
 
 `check` and `publish` both take `--zenodo-ids <path>` (default `<repo root>/zenodo_ids.json`), `--default-branch` (default `main`) and `--no-clean-tree-check`, which configure the publication tier. `check` also takes `--validated-report <report.json>`, the report of the validation being published.
 
-`publish` runs the static and simulation tiers on the bundle in process, then the publication tier with that report as the validated report. If anything blocks, it prints the blocking findings and exits 1 without uploading. Otherwise it shows a summary and asks for confirmation (`--yes` skips it), then runs Nipoppy's `PipelineUploadWorkflow` with the token from `--password-file`, `--zenodo-id` and `--community`, and prints the record id. Nipoppy's own checks (record match, duplicates, unchanged files) still apply. `--end-to-end-report` supplies the end-to-end result when `required_tiers` includes `end-to-end`; its file checksums must equal the bundle's. `--report` writes the combined report. `zenodo_ids.json` is not written; the sync workflow updates it.
+`publish` runs the static and simulation tiers on the pipeline in process, then the publication tier with that report as the validated report. If any check fails, it prints the failures and exits 1 without uploading. Otherwise it shows a summary and asks for confirmation (`--yes` skips it), then runs Nipoppy's `PipelineUploadWorkflow` with the token from `--zenodo-token-file`, `--zenodo-id` and `--community`, and prints the record id. Nipoppy's own checks (record match, duplicates, unchanged files) still apply. `--end-to-end-report` supplies the end-to-end result when `required_tiers` includes `end-to-end`; its file checksums must equal the pipeline's. `--report` writes the combined report. `zenodo_ids.json` is not written; the sync workflow updates it.
 
-Exit codes: 0 nothing blocks, 1 something blocks, 2 usage, setup or internal error (missing bundle or config directory, invalid config or YAML, bundle outside the repo, no bundles found, missing output directory, unsupported input, unexpected exception).
+Exit codes: 0 all checks passed, 1 a check failed, 2 the checks couldn't run: usage, setup or internal error (missing pipeline or config directory, invalid config or YAML, pipeline outside the repo, no pipelines found, missing output directory, unsupported input, unexpected exception).
 
-`--repo-root` sets where bundle globs and the default config directory are resolved. BUNDLES, `--config-dir` and `--reference` given on the command line are resolved from the current directory.
+`--repo-root` sets where pipeline globs and the default config directory are resolved. PIPELINES, `--config-dir` and `--reference` given on the command line are resolved from the current directory.
 
-`--changed-since REF` keeps only the selected bundles with a file changed since the merge base of `REF` and the working tree (`git diff --merge-base REF`, so uncommitted changes count), with paths taken relative to `--repo-root`. An unknown ref, a ref starting with `-` or a directory that isn't a git repo is a setup error (exit 2). If no bundle changed, the command prints a note, still writes the report and Markdown (with no bundles) and exits 0. `--reference` is checked before the filter.
+`--changed-since REF` keeps only the selected pipelines with a file changed since the merge base of `REF` and the working tree (`git diff --merge-base REF`, so uncommitted changes count), with paths taken relative to `--repo-root`. An unknown ref, a ref starting with `-` or a directory that isn't a git repo is a setup error (exit 2). If no pipeline changed, the command prints a note, still writes the report and Markdown (with no pipelines) and exits 0. `--reference` is checked before the filter.
 
-The reference bundle for the command-line diff is, in order: `--reference`, the `reference` in `setup.yml`, then the highest earlier version of the same pipeline among the repo's bundles.
+The reference pipeline for the command-line diff is, in order: `--reference`, the `reference` in `setup.yml`, then the highest earlier version of the same pipeline among the repo's pipelines.
 
 ## Publication tier
 
-The tier checks right before the upload, against `CheckContext.validated_report`, the report of the validation being published (`check --validated-report`; `publish` passes its own). Every check blocks on missing or unreadable input; none is skipped, because the upload can't be undone.
+The tier checks right before the upload, against `CheckContext.validated_report`, the report of the validation being published (`check --validated-report`; `publish` passes its own). Every check fails on missing or unreadable input; none is skipped, because the upload can't be undone.
 
 | Check | Passes when |
 | --- | --- |
-| `publication/unchanged-files` | `bundle_files` of the bundle equals the `files` map of the validated report for the same bundle path |
+| `publication/unchanged-files` | `bundle_files` of the pipeline equals the `files` map of the validated report for the same pipeline path |
 | `publication/required-tiers` | every tier in `required_tiers` of `policy.yml` (default `static`, `simulation`; `end-to-end` is also allowed) has status PASSED in the validated report; SKIPPED or missing doesn't count |
-| `publication/latest-base` | the record id for the bundle in `zenodo_ids.json` is the latest Zenodo version (`get_latest_version_id`); no entry means a new record; an unreachable Zenodo blocks |
-| `publication/clean-tree` | the bundle has no uncommitted or untracked files and HEAD is on the default branch; off with `--no-clean-tree-check` |
+| `publication/latest-base` | the record id for the pipeline in `zenodo_ids.json` is the latest Zenodo version (`get_latest_version_id`); no entry means a new record; an unreachable Zenodo fails it |
+| `publication/clean-tree` | the pipeline has no uncommitted or untracked files and HEAD is on the default branch; off with `--no-clean-tree-check` |
 
 `CheckContext` has these fields for the tier: `validated_report`, `zenodo_ids_path`, `default_branch`, `require_clean_tree` and `zenodo` (client; default: an unauthenticated `ZenodoClient`).
 
 ### Publishing from a community repo
 
-`.github/workflows/publish.yml` (`workflow_call`) publishes one bundle as a new version of an existing record (inputs `bundle`, `zenodo-id`, `pipeline-tools-version`; secret `zenodo-token`, read from the environment named by `environment`, default `zenodo-admin`). It runs only on the default branch, with `contents: read`, and calls `publish --yes --no-clean-tree-check`. The report is uploaded as an artifact. If `required_tiers` in `policy.yml` includes `end-to-end`, the caller runs the end-to-end workflow first and passes the name of the artifact holding its `report.json` as `end-to-end-report-artifact`; without it the publication tier fails.
+`.github/workflows/publish.yml` (`workflow_call`) publishes one pipeline as a new version of an existing record (inputs `pipeline`, `zenodo-id`, `pipeline-tools-version`; secret `zenodo-token`, read from the environment named by `environment`, default `zenodo-admin`). It runs only on the default branch, with `contents: read`, and calls `publish --yes --no-clean-tree-check`. The report is uploaded as an artifact. If `required_tiers` in `policy.yml` includes `end-to-end`, the caller runs the end-to-end workflow first and passes the name of the artifact holding its `report.json` as `end-to-end-report-artifact`; without it the publication tier fails.
 
 ## GitHub integration
 
 - `action.yml` (composite action) installs `nipoppy-pipeline-tools` into its own virtual environment (a PyPI version or a full commit SHA, plus an optional Nipoppy version), runs `check` with `--report` and `--markdown`, appends the Markdown to `$GITHUB_STEP_SUMMARY` and sets the outputs `exit-code`, `report-path` and `markdown-path`. Inputs reach the shell only through `env:`. The step fails when the CLI exits non-zero.
-- `.github/workflows/validate.yml` (`workflow_call`) checks out the calling repo with full history and the action at `pipeline-tools-ref`, runs it with `--changed-since <PR base sha>` on pull requests (every bundle on other events), uploads the JSON report and Markdown as an artifact, and posts or updates one PR comment (marked with `<!-- nipoppy-pipeline-tools -->`) only if the PR's head repo is the same repo. Fork PRs get the job summary only. The workflow needs `contents: read` and `pull-requests: write`; the caller must grant both.
-- A second job in `validate.yml`, `upcoming-nipoppy` (input of the same name, default `main`; empty skips it), installs that Nipoppy and runs only the `compatibility` tier. It is report-only (`continue-on-error`), writes to the job summary and its own artifact, and doesn't post a PR comment. The action's `nipoppy-version` input accepts a release, `main` or a full commit SHA.
+- `.github/workflows/validate.yml` (`workflow_call`) checks out the calling repo with full history and the action at `pipeline-tools-ref`, runs it with `--changed-since <PR base sha>` on pull requests (every pipeline on other events), uploads the JSON report and Markdown as an artifact, and posts or updates one PR comment (marked with `<!-- nipoppy-pipeline-tools -->`) only if the PR's head repo is the same repo. Fork PRs get the job summary only. The workflow needs `contents: read` and `pull-requests: write`; the caller must grant both.
+- A second job in `validate.yml`, `upcoming-nipoppy` (input `upcoming-nipoppy-version`, default `main`; empty skips it), installs that Nipoppy and runs only the `compatibility` tier. It is report-only (`continue-on-error`), writes to the job summary and its own artifact, and doesn't post a PR comment. The action's `nipoppy-version` input accepts a release, `main` or a full commit SHA.
 
 ## Pulling from the mirror
 
-`nipoppy-pipeline-tools pull` brings an authoring repo up to date with Zenodo through the mirror, without calling Zenodo. Options: `--repo-root`, `--mirror` (a local checkout or the base URL of its raw files; default: `main` of `nipoppy/pipeline-store-mirror` on GitHub), `--zenodo-ids` (default `zenodo_ids.json`), `--dry-run`, `--summary <path>` (Markdown for a PR body). Bundle globs come from `setup.yml`. It exits 0 after the summary and 2 on errors.
+`nipoppy-pipeline-tools pull` brings an authoring repo up to date with Zenodo through the mirror, without calling Zenodo. Options: `--repo-root`, `--mirror` (a local checkout or the base URL of its raw files; default: `main` of `nipoppy/pipeline-store-mirror` on GitHub), `--zenodo-ids` (default `zenodo_ids.json`), `--dry-run`, `--summary <path>` (Markdown for a PR body). Pipeline globs come from `setup.yml`. It exits 0 after the summary and 2 on errors.
 
-- **Newer version on Zenodo** (later in the concept's `record_ids`): the bundle's files are replaced with the mirror's `files/` of the latest version exactly (MD5-checked, extra files removed) and `record_id` is updated. Local edits to that bundle are overwritten.
-- **Newer version is a different pipeline:** each pipeline version is its own concept, so if the latest version's type, name or version differs from the bundle's `config.json`, it is reported and nothing changes.
+- **Newer version on Zenodo** (later in the concept's `record_ids`): the pipeline's files are replaced with the mirror's `files/` of the latest version exactly (MD5-checked, extra files removed) and `record_id` is updated. Local edits to that pipeline are overwritten.
+- **Newer version is a different pipeline:** each pipeline version is its own concept, so if the latest version's type, name or version differs from the pipeline's `config.json`, it is reported and nothing changes.
 - **Removed or missing concept:** reported; files are untouched.
-- **Local changes not published:** the bundle's files differ from its recorded version and there is no newer one; reported, nothing changes.
-- **Bundle not in `zenodo_ids.json`:** added only if exactly one unclaimed concept has the same type, name and version and a version (not removed) with the same file MD5 map. The newest such version is recorded, and the bundle is then updated like any other. Older versions' MD5s come from their mirrored `zenodo-record.json`.
+- **Local changes not published:** the pipeline's files differ from its recorded version and there is no newer one; reported, nothing changes.
+- **Pipeline not in `zenodo_ids.json`:** added only if exactly one unclaimed concept has the same type, name and version and a version (not removed) with the same file MD5 map. The newest such version is recorded, and the pipeline is then updated like any other. Older versions' MD5s come from their mirrored `zenodo-record.json`.
 
 `.github/workflows/pull.yml` (`workflow_call`; inputs `pipeline-tools-version`, `mirror`, `zenodo-ids`, `branch`; secret `token`) runs the command and, if anything changed, force-pushes the branch (default `pipeline-tools-pull`), opens or updates one PR with the summary and enables auto-merge (`gh pr merge --auto --squash`). `token` must be a personal access token or GitHub App token with `contents: write` and `pull-requests: write`: a PR opened with `GITHUB_TOKEN` doesn't trigger the required checks, so it would never merge. The repo needs "Allow auto-merge" and required status checks on the default branch.
 
-## Bundle files
+## Pipeline files
 
-A bundle is identified by the MD5 checksum of each of its files, by file name (`bundle_files`). This is what `nipoppy pipeline upload` compares and what Zenodo stores for every record file, so a bundle can be matched against a record from its metadata alone, without downloading files. It covers every file, because upload sends every file. A bundle with a subdirectory has no file map; `nipoppy/bundle-layout` reports the subdirectory.
+A pipeline is identified by the MD5 checksum of each of its files, by file name (`bundle_files`). This is what `nipoppy pipeline upload` compares and what Zenodo stores for every record file, so a pipeline can be matched against a record from its metadata alone, without downloading files. It covers every file, because upload sends every file. A pipeline with a subdirectory has no file map; `static/nipoppy/pipeline-layout` reports the subdirectory.
 
 ## Mirror layout
 
@@ -177,7 +175,7 @@ index.json               # our own index of concepts and their latest versions
 
 ## Zenodo ids in authoring repos
 
-`zenodo_ids.json` maps concept ids to `{path, record_id}` and has a `schema_version`. Reading refuses another major version. `index.json` in the mirror uses the same version check; its entries call the bundle's `SCHEMA_VERSION` `config_schema_version`.
+`zenodo_ids.json` maps concept ids to `{path, record_id}` and has a `schema_version`. Reading refuses another major version. `index.json` in the mirror uses the same version check; its entries call the pipeline's `SCHEMA_VERSION` `config_schema_version`.
 
 ## End-to-end runtime on the VM
 
@@ -191,15 +189,15 @@ These are the interfaces between the VM setup (`infra/`) and the end-to-end tier
 
 ## End-to-end tier
 
-Preconditions, each a `SkipTier`: `$PIPELINE_TOOLS_CACHE_FETCH` is set; the pipeline has an `e2e` setup; it is a processing pipeline; `--work-dir` is given; the image digest is known (the simulation tier's `image_digest`, else resolved from the image tag with the simulation tier's registry helper). The runner has already refused the tier unless the static safety checks ran and none blocks.
+Preconditions, each a `SkipTier`: `$PIPELINE_TOOLS_CACHE_FETCH` is set; the pipeline has an `e2e` setup; it is a processing pipeline; `--work-dir` is given; the image digest is known (the simulation tier's `image_digest`, else resolved from the image tag with the simulation tier's registry helper). The runner has already refused the tier unless the static safety checks ran and none failed.
 
 The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dataset (`openneuro ...`), builds a study, then runs everything once, on the first check; each check reads the outcome.
 
-- **Study** at `<work-dir>/end_to_end/<name>-<version>/`, made with Nipoppy's `InitWorkflow` and `PipelineInstallWorkflow` (bundle from its local directory, pipeline variables from `setup.yml`). The study's `bids` directory is a symlink to the read-only dataset root (`InitWorkflow(bids_source=..., mode="symlink")`), so nothing is copied and Nipoppy never writes to it; the manifest is built from the dataset's participants and sessions. The container is the cached SIF, set as `CONTAINER_INFO.FILE` in the study's installed `config.json` (the local bundle is untouched).
+- **Study** at `<work-dir>/end_to_end/<name>-<version>/`, made with Nipoppy's `InitWorkflow` and `PipelineInstallWorkflow` (pipeline from its local directory, pipeline variables from `setup.yml`). The study's `bids` directory is a symlink to the read-only dataset root (`InitWorkflow(bids_source=..., mode="symlink")`), so nothing is copied and Nipoppy never writes to it; the manifest is built from the dataset's participants and sessions. The container is the cached SIF, set as `CONTAINER_INFO.FILE` in the study's installed `config.json` (the local pipeline is untouched).
 - **Phase 1, `end-to-end/simulate-all`:** `nipoppy process --simulate` for each step, no participant filter and no overrides; every step must exit 0. If one fails, nothing runs for real and the other checks are skipped.
 - **Phase 2, `end-to-end/run`:** `nipoppy process` for the configured participant and session, one subprocess per step, in order, with that step's overrides merged. Each runs with the step's `timeout_minutes` (else `e2e_defaults.timeout_minutes`); on timeout the process group gets SIGTERM, then SIGKILL after 30 s, and the step is recorded with `exit_code` 124 and `timed_out`. Output goes to `<work-dir>/logs/<name>-<version>/<step>.log` (`simulate-<step>.log` and `tracker-<step>.log` for the others). `StepRun.peak_memory_mb` is the child's `ru_maxrss` from `wait4`.
 - **`end-to-end/tracker`:** `nipoppy track-processing` for each step that has a tracker config, for the same participant and session; the status in the processing status table must be `SUCCESS`.
-- **`end-to-end/log-placeholders`:** no `[[NAME]]` (identifier between double brackets) in any log under the bundle's log directory. Nipoppy runs with a very wide console so that lines aren't wrapped.
+- **`end-to-end/log-placeholders`:** no `[[NAME]]` (identifier between double brackets) in any log under the pipeline's log directory. Nipoppy runs with a very wide console so that lines aren't wrapped.
 - **`end-to-end/runtime`** (warning): each step's runtime against `TIME` (Slurm syntax) of that step's `HPC_CONFIG_FILE`, since an HPC job is one step. Skipped if no step has one.
 - **`end-to-end/outputs`** (info): files in the pipeline's output directory that no tracker path (templated for the participant and session) covers; listed in `untracked_outputs`.
 
@@ -207,8 +205,8 @@ The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dat
 
 ## Reuse of Nipoppy
 
-- Bundles are read with Nipoppy's `load_json`, `DatasetLayout.fname_pipeline_config` and `PipelineTypeEnum`.
-- The `nipoppy/*` checks wrap Nipoppy's own validation (`nipoppy.pipeline_validation.check_pipeline_bundle` and the functions it calls). They must not reimplement it. If reporting the five checks separately needs Nipoppy's validation split into public functions, that change is made in Nipoppy.
+- Pipelines are read with Nipoppy's `load_json`, `DatasetLayout.fname_pipeline_config` and `PipelineTypeEnum`.
+- The `static/nipoppy/*` checks wrap Nipoppy's own validation (`nipoppy.pipeline_validation.check_pipeline_bundle` and the functions it calls). They must not reimplement it. If reporting the five checks separately needs Nipoppy's validation split into public functions, that change is made in Nipoppy.
 - All Zenodo access goes through `ZenodoAPI` (see above).
 
 ## Package layout
@@ -221,5 +219,5 @@ All five tiers, `Report.to_markdown` and the `publish` command are implemented.
 
 Report only: findings are INFO and the tier never changes the exit code.
 
-- `compatibility/nipoppy-warnings` runs the installed Nipoppy's bundle validation in-process: a strict pass with Python warnings turned into errors (during validation only, not while importing packages), plus a non-strict pass that collects Python and log warnings. Every error and warning is reported, prefixed with the Nipoppy version. With the released Nipoppy it shows current deprecations; to check against an upcoming Nipoppy, run the tier in an environment where that Nipoppy is installed. `validate.yml` does this as a separate, report-only job (see GitHub integration).
-- `compatibility/deprecated-fields` reads `deprecations.yml` in `checks/compatibility/`: a list of rules `{kind: config_field | file | schema_version, name, removed_in, message}`. `config_field` matches a key of `config.json` (top level or in a step), `file` a file name in the bundle, `schema_version` the `SCHEMA_VERSION` value. One finding per hit; the subject is `name`. The file has no rules yet: Nipoppy's only deprecated fields (`DATASET_NAME`, `VISIT_IDS`, `SESSION_IDS`) are in the study config, not in bundles.
+- `compatibility/nipoppy-warnings` runs the installed Nipoppy's pipeline validation in-process: a strict pass with Python warnings turned into errors (during validation only, not while importing packages), plus a non-strict pass that collects Python and log warnings. Every error and warning is reported, prefixed with the Nipoppy version. With the released Nipoppy it shows current deprecations; to check against an upcoming Nipoppy, run the tier in an environment where that Nipoppy is installed. `validate.yml` does this as a separate, report-only job (see GitHub integration).
+- `compatibility/deprecated-fields` reads `deprecations.yml` in `checks/compatibility/`: a list of rules `{kind: config_field | file | schema_version, name, removed_in, message}`. `config_field` matches a key of `config.json` (top level or in a step), `file` a file name in the pipeline, `schema_version` the `SCHEMA_VERSION` value. One finding per hit; the subject is `name`. The file has no rules yet: Nipoppy's only deprecated fields (`DATASET_NAME`, `VISIT_IDS`, `SESSION_IDS`) are in the study config, not in pipelines.

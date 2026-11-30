@@ -31,7 +31,7 @@ _PIPELINE_PLACEHOLDER = re.compile(r"\[\[PIPELINE_(NAME|VERSION)\]\]")
 def load_config(bundle: Bundle) -> BasePipelineConfig:
     """Return the bundle's ``config.json`` as Nipoppy's pipeline config model.
 
-    Raises SkipCheck if the file can't be loaded; ``nipoppy/config`` reports why.
+    Raises SkipCheck if the file can't be loaded; ``static/nipoppy/config`` reports why.
     """
     try:
         data = load_json(bundle.path / CONFIG_FILENAME, allow_json5=True)
@@ -39,7 +39,7 @@ def load_config(bundle: Bundle) -> BasePipelineConfig:
         return PIPELINE_TYPE_TO_CLASS[base.PIPELINE_TYPE](**data)
     except Exception:
         raise SkipCheck(
-            f"{CONFIG_FILENAME} can't be loaded; see nipoppy/config."
+            f"{CONFIG_FILENAME} can't be loaded; see static/nipoppy/config."
         ) from None
 
 
@@ -58,7 +58,7 @@ def read_json_files(
 ) -> Iterator[tuple[str, Any]]:
     """Yield ``(file name, content)`` for each readable JSON file in step ``field``.
 
-    Missing or invalid files are left out; the ``nipoppy/*`` checks report them.
+    Missing or invalid files are left out; the ``static/nipoppy/*`` checks report them.
     """
     for name in step_files(config, field):
         try:

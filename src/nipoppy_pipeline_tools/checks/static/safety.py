@@ -1,4 +1,4 @@
-"""The ``safety/*`` checks: images, shell commands and container mounts.
+"""The ``static/safety/*`` checks: images, shell commands and container mounts.
 
 Each finding's ``subject`` is the exact value it is about, so that a reviewed
 exemption can match it.
@@ -33,7 +33,7 @@ BIND_FLAGS = frozenset({"-B", "--bind", "-v", "--volume"})
 MOUNT_FLAG = "--mount"
 
 
-@register_check("safety/image-registry")
+@register_check("static/safety/image-registry")
 def check_image_registry(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report container images whose repository isn't on the allowlist.
 
@@ -51,7 +51,7 @@ def check_image_registry(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     allowlist = ctx.config.policy.registry_allowlist
     return [
         Finding(
-            "safety/image-registry",
+            "static/safety/image-registry",
             f"Image {uri} is from {normalize_image(uri)}, which isn't on the "
             "registry allowlist.",
             file=file,
@@ -62,7 +62,7 @@ def check_image_registry(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     ]
 
 
-@register_check("safety/shell-characters")
+@register_check("static/safety/shell-characters")
 def check_shell_characters(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report shell metacharacters in command lines, flags and invocation values."""
     config = load_config(bundle)
@@ -76,7 +76,7 @@ def check_shell_characters(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         values.extend((name, value) for value in strings(invocation))
     return [
         Finding(
-            "safety/shell-characters",
+            "static/safety/shell-characters",
             f"{value!r} contains the shell metacharacter "
             f"{SHELL_CHARACTERS.search(value)[0]!r}.",
             file=name,
@@ -87,7 +87,7 @@ def check_shell_characters(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     ]
 
 
-@register_check("safety/mount-paths")
+@register_check("static/safety/mount-paths")
 def check_mount_paths(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report binds and environment variables that reach outside the study.
 
@@ -106,7 +106,7 @@ def check_mount_paths(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         for value, problem in _mount_problems(container_config, set(config.VARIABLES)):
             findings.append(
                 Finding(
-                    "safety/mount-paths",
+                    "static/safety/mount-paths",
                     f"{value!r} {problem}.",
                     file=CONFIG_FILENAME,
                     subject=value,

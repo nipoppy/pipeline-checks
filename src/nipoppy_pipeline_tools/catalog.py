@@ -1,9 +1,10 @@
-"""Check ids, tiers and default severities.
+"""Check IDs, tiers and default severities.
 
-Check ids are ``<category>/<name>``. In the static tier the category sets the
-policy: ``nipoppy/*`` always blocks, ``convention/*`` severities can be changed in
-``policy.yml``, and ``safety/*`` can only be bypassed by a reviewed exemption.
-The ``nipoppy/*`` checks wrap Nipoppy's own bundle validation rather than
+Check IDs are ``<tier>/<name>``; static IDs are ``static/<category>/<name>``,
+and the category sets the policy: ``static/nipoppy/*`` always blocks,
+``static/convention/*`` severities can be changed in ``policy.yml``, and
+``static/safety/*`` can only be bypassed by a reviewed exemption. The
+``static/nipoppy/*`` checks wrap Nipoppy's own bundle validation rather than
 reimplementing it.
 
 Every check registers under an id from ``CHECK_CATALOG`` and reports findings at
@@ -24,24 +25,72 @@ STATIC, SIMULATION, END_TO_END, PUBLICATION, COMPATIBILITY = (
 
 CHECK_CATALOG: dict[str, tuple[Tier, Severity, str]] = {
     # Nipoppy's own bundle validation
-    "nipoppy/config": (STATIC, E, "config.json is valid; SCHEMA_VERSION is set"),
-    "nipoppy/descriptor": (STATIC, E, "Descriptors pass bosh validate, no [[...]]"),
-    "nipoppy/invocation": (STATIC, E, "Invocations are valid for their descriptor"),
-    "nipoppy/step-files": (STATIC, E, "hpc, tracker and PyBIDS ignore files parse"),
-    "nipoppy/bundle-layout": (STATIC, E, "Referenced files in bundle, no subdirs"),
+    "static/nipoppy/config": (STATIC, E, "config.json is valid; SCHEMA_VERSION is set"),
+    "static/nipoppy/descriptor": (
+        STATIC,
+        E,
+        "Descriptors pass bosh validate, no [[...]]",
+    ),
+    "static/nipoppy/invocation": (
+        STATIC,
+        E,
+        "Invocations are valid for their descriptor",
+    ),
+    "static/nipoppy/step-files": (
+        STATIC,
+        E,
+        "hpc, tracker and PyBIDS ignore files parse",
+    ),
+    "static/nipoppy/pipeline-layout": (
+        STATIC,
+        E,
+        "Referenced files in bundle, no subdirs",
+    ),
     # Conventions
-    "convention/legacy-placeholders": (STATIC, W, "No legacy container placeholders"),
-    "convention/command-start": (STATIC, W, "Command line starts with executable"),
-    "convention/no-default-values": (STATIC, W, "No default-value on inputs"),
-    "convention/no-custom-nipoppy": (STATIC, W, "No custom.nipoppy in descriptors"),
-    "convention/no-bind-flag": (STATIC, W, "No --bind in config.json"),
-    "convention/update-status": (STATIC, W, "Bidsification: one UPDATE_STATUS step"),
-    "convention/script-exists": (STATIC, W, "Extraction script_path exists"),
-    "convention/unreferenced-files": (STATIC, W, "No files config.json doesn't use"),
+    "static/convention/legacy-placeholders": (
+        STATIC,
+        W,
+        "No legacy container placeholders",
+    ),
+    "static/convention/command-start": (
+        STATIC,
+        W,
+        "Command line starts with executable",
+    ),
+    "static/convention/no-default-values": (STATIC, W, "No default-value on inputs"),
+    "static/convention/no-custom-nipoppy": (
+        STATIC,
+        W,
+        "No custom.nipoppy in descriptors",
+    ),
+    "static/convention/no-bind-flag": (STATIC, W, "No --bind in config.json"),
+    "static/convention/update-status": (
+        STATIC,
+        W,
+        "Bidsification: one UPDATE_STATUS step",
+    ),
+    "static/convention/script-exists": (STATIC, W, "Extraction script_path exists"),
+    "static/convention/unreferenced-files": (
+        STATIC,
+        W,
+        "No files config.json doesn't use",
+    ),
     # Safety
-    "safety/image-registry": (STATIC, E, "Images in config/descriptors allowlisted"),
-    "safety/shell-characters": (STATIC, E, "No shell metacharacters in commands"),
-    "safety/mount-paths": (STATIC, E, "Binds and env vars use Nipoppy/variable roots"),
+    "static/safety/image-registry": (
+        STATIC,
+        E,
+        "Images in config/descriptors allowlisted",
+    ),
+    "static/safety/shell-characters": (
+        STATIC,
+        E,
+        "No shell metacharacters in commands",
+    ),
+    "static/safety/mount-paths": (
+        STATIC,
+        E,
+        "Binds and env vars use Nipoppy/variable roots",
+    ),
     # Simulation
     "simulation/nipoppy-placeholders": (SIMULATION, E, "No [[NIPOPPY_*]] left"),
     "simulation/variables": (SIMULATION, E, "No [[VARIABLE]] left in invocations"),
@@ -75,10 +124,10 @@ CHECK_CATALOG: dict[str, tuple[Tier, Severity, str]] = {
 
 # Checks whose severity a repo may change in policy.yml.
 OVERRIDABLE_CHECK_IDS = frozenset(
-    i for i in CHECK_CATALOG if i.startswith("convention/")
+    i for i in CHECK_CATALOG if i.startswith("static/convention/")
 )
 
 # Safety checks: only a reviewed exemption bypasses them, and a blocking one stops
 # the end-to-end tier from running a container.
-SAFETY_CHECK_IDS = frozenset(i for i in CHECK_CATALOG if i.startswith("safety/"))
+SAFETY_CHECK_IDS = frozenset(i for i in CHECK_CATALOG if i.startswith("static/safety/"))
 EXEMPTABLE_CHECK_IDS = SAFETY_CHECK_IDS

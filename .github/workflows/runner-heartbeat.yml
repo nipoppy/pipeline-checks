@@ -6,8 +6,9 @@
 # one) and fails, so the run is also marked failed. When ping passes again, the
 # open issue is closed. No credentials beyond the job's GITHUB_TOKEN.
 #
-# The lab org's runner is a separate registration: call this workflow from a
-# scheduled workflow in a lab repo, pinned to a release tag:
+# A runner registered to another org is a separate registration: call this
+# workflow from a scheduled workflow in a repo of that org, pinned to a release
+# tag:
 #
 #   on: {schedule: [{cron: "17 6 * * 1"}], workflow_dispatch: {}}
 #   jobs:
@@ -28,7 +29,7 @@ on:
   workflow_call:
     inputs:
       max-wait-minutes:
-        description: How long ping may wait for the runner (it may be busy).
+        description: "How long ping may wait for the runner (it may be busy). Default: 120."
         type: number
         default: 120
 
