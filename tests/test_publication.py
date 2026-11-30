@@ -303,6 +303,9 @@ def publish(repo, tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "ZenodoClient", FakeClient)
     token = tmp_path / "token"
     token.write_text("secret")
+    mirror = tmp_path / "mirror"
+    mirror.mkdir()
+    write_index(mirror, [])
 
     def invoke(*args, input=None):
         return CliRunner().invoke(
@@ -314,13 +317,44 @@ def publish(repo, tmp_path, monkeypatch):
                 str(repo),
                 "--zenodo-token-file",
                 str(token),
+                "--mirror",
+                str(mirror),
                 *args,
             ],
             input=input,
         )
 
     invoke.statuses = statuses
+    invoke.mirror = mirror
     return invoke
+
+
+def write_index(mirror, concepts):
+    (mirror / "index.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "generated_at": "2026-01-01",
+                "concepts": concepts,
+            }
+        )
+    )
+
+
+def index_entry(concept_id="8", record_id="9", version="1.0.0", removed=()):
+    return {
+        "concept_id": concept_id,
+        "latest_record_id": record_id,
+        "pipeline_type": "processing",
+        "pipeline_name": "tool",
+        "pipeline_version": version,
+        "config_schema_version": "1",
+        "in_nipoppy_community": False,
+        "path": f"records/{concept_id}/{record_id}/files",
+        "files": [],
+        "record_ids": [record_id],
+        "removed_record_ids": list(removed),
+    }
 
 
 class TestPublish:
@@ -428,6 +462,38 @@ class TestPublish:
         result = publish("--yes", "--zenodo-id", "99")
         assert result.exit_code == cli.EXIT_USAGE
         assert "concept 1 (record 5)" in result.output
+        assert FakeUpload.calls == []
+
+    def test_refuses_new_record_of_published_version(self, publish):
+        write_index(publish.mirror, [index_entry()])
+        result = publish("--yes")
+        assert result.exit_code == cli.EXIT_USAGE
+        assert "concept 8 (record 9)" in result.output
+        assert FakeUpload.calls == []
+
+    def test_new_record_flag(self, publish):
+        write_index(publish.mirror, [index_entry()])
+        result = publish("--yes", "--new-record")
+        assert result.exit_code == 0, result.output
+        (call,) = FakeUpload.calls
+        assert call["record_id"] is None
+
+    def test_zenodo_id_skips_mirror(self, publish):
+        write_index(publish.mirror, [index_entry()])
+        assert publish("--yes", "--zenodo-id", "8").exit_code == 0
+
+    @pytest.mark.parametrize(
+        "entry", [index_entry(version="2.0.0"), index_entry(removed=["9"])]
+    )
+    def test_other_or_removed_records_ignored(self, publish, entry):
+        write_index(publish.mirror, [entry])
+        assert publish("--yes").exit_code == 0
+
+    def test_unreadable_mirror(self, publish):
+        (publish.mirror / "index.json").unlink()
+        result = publish("--yes")
+        assert result.exit_code == cli.EXIT_USAGE
+        assert "--new-record" in result.output
         assert FakeUpload.calls == []
 
     def test_report_written(self, publish, tmp_path):

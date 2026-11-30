@@ -53,6 +53,7 @@ Nothing is uploaded if any check fails.
 If the pipeline is listed in `zenodo_ids.json`, a new version of its record will be created.
 Otherwise, `--zenodo-id` gives the record to create a new version of; without it, a new record will be created.
 A `--zenodo-id` that doesn't match the pipeline's entry in `zenodo_ids.json` is refused.
+Without a Zenodo id, publishing is refused if the [mirror](#pull-update-pipelines-from-zenodo) shows that Zenodo already has this pipeline version; `--new-record` creates a separate record anyway.
 If `--community` is passed, an inclusion request for the Nipoppy Zenodo community will be made.
 
 ### `pull`: update pipelines from Zenodo

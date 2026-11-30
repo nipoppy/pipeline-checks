@@ -40,6 +40,7 @@ from nipoppy_pipeline_tools.sync import (
     DEFAULT_MIRROR,
     Mirror,
     SyncError,
+    published_records,
     pull_from_mirror,
 )
 from nipoppy_pipeline_tools.zenodo import ZenodoClient
@@ -466,6 +467,32 @@ def _zenodo_id_to_update(
     return zenodo_id
 
 
+def _refuse_existing_record(bundle: Bundle, mirror: Mirror) -> None:
+    """Raise SetupError if the mirror has a record of ``bundle``'s pipeline version."""
+    pipeline_type = bundle.pipeline_type.value if bundle.pipeline_type else None
+    try:
+        existing = published_records(
+            mirror.read_index(),
+            pipeline_type,
+            bundle.pipeline_name,
+            bundle.pipeline_version,
+        )
+    except SyncError as error:
+        raise SetupError(
+            f"{error}\nCan't check for existing records; pass --zenodo-id or "
+            "--new-record."
+        ) from None
+    if existing:
+        records = ", ".join(
+            f"concept {e.concept_id} (record {e.latest_record_id})" for e in existing
+        )
+        raise SetupError(
+            f"Zenodo already has {bundle.pipeline_name} {bundle.pipeline_version}: "
+            f"{records}. Pass --zenodo-id to publish a new version of it, or "
+            "--new-record to create a separate record."
+        )
+
+
 def _add_end_to_end(report: Report, end_to_end: Report) -> None:
     """Copy the end-to-end result of ``end_to_end`` into ``report``.
 
@@ -553,6 +580,18 @@ def _blocking_lines(report: Report) -> list[str]:
     "required_tiers in policy.yml includes end-to-end. It must have been made on "
     "the same files.",
 )
+@click.option(
+    "--mirror",
+    default=DEFAULT_MIRROR,
+    help="Local checkout of the pipeline-store-mirror repo, or the base URL of "
+    "its raw files. Used to find existing records of the pipeline version.",
+)
+@click.option(
+    "--new-record",
+    is_flag=True,
+    help="Create a new record even if Zenodo already has one of this pipeline "
+    "version, e.g. one owned by someone else.",
+)
 @click.option("--yes", is_flag=True, help="Don't ask for confirmation before upload.")
 @_publication_options
 def publish(
@@ -565,6 +604,8 @@ def publish(
     work_dir: Path | None,
     report_path: Path | None,
     end_to_end_report: Path | None,
+    mirror: str,
+    new_record: bool,
     yes: bool,
     zenodo_ids_path: Path | None,
     default_branch: str,
@@ -602,6 +643,8 @@ def publish(
         )
     except (ValueError, FileNotFoundError) as error:
         raise SetupError(str(error)) from None
+    if zenodo_id is None and not new_record:
+        _refuse_existing_record(selected, Mirror(mirror))
 
     try:
         with ExitStack() as stack:

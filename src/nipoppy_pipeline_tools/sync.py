@@ -196,6 +196,24 @@ def pull_from_mirror(
     return result
 
 
+def published_records(
+    index: MirrorIndex,
+    pipeline_type: str | None,
+    pipeline_name: str | None,
+    pipeline_version: str | None,
+) -> list[IndexEntry]:
+    """Return the concepts whose latest version is this pipeline version.
+
+    Concepts whose latest version was removed from Zenodo are left out.
+    """
+    return [
+        entry
+        for entry in index.concepts
+        if _pipeline(entry) == (pipeline_type, pipeline_name, pipeline_version)
+        and entry.latest_record_id not in entry.removed_record_ids
+    ]
+
+
 def _md5s(entry: IndexEntry) -> dict[str, str]:
     return {f.key: f.md5 for f in entry.files}
 
