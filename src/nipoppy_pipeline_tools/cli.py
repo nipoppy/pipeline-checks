@@ -86,8 +86,6 @@ def _changed_files(repo_root: Path, ref: str) -> list[str]:
     """Return files changed since the merge base with ``ref``, relative to the root."""
     if ref.startswith("-"):
         raise SetupError(f"--changed-since: invalid ref {ref!r}.")
-    if ref.startswith("-"):
-        raise SetupError(f"--changed-since: invalid ref {ref!r}.")
     try:
         result = subprocess.run(
             ["git", "-C", str(repo_root), "diff", "--name-only", "-z", "--relative"]
