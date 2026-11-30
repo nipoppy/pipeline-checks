@@ -220,8 +220,18 @@ class TestPublishedLocally:
     def test_different_files_not_added(self, tmp_path, mirror):
         _write_index(mirror, [{"concept": "c1", "latest": "10", "files": V2}])
         repo = _repo(tmp_path, V1)
-        _sync(repo, mirror)
+        summary = _sync(repo, mirror)
         assert not (repo / "zenodo_ids.json").exists()
+        assert "## Not linked to a Zenodo record" in summary
+        assert f"`{PATH}`: files differ from concept c1 (latest record 10)" in summary
+
+    def test_unpublished_pipeline_reported(self, tmp_path, mirror):
+        _write_index(
+            mirror, [{"concept": "c1", "latest": "10", "files": V1, "version": "2"}]
+        )
+        repo = _repo(tmp_path, V1)
+        summary = _sync(repo, mirror)
+        assert f"`{PATH}`: no Zenodo record of this pipeline" in summary
 
     def test_ambiguous_match_not_added(self, tmp_path, mirror):
         _write_index(
@@ -232,8 +242,9 @@ class TestPublishedLocally:
             ],
         )
         repo = _repo(tmp_path, V1)
-        _sync(repo, mirror)
+        summary = _sync(repo, mirror)
         assert not (repo / "zenodo_ids.json").exists()
+        assert "matches several concepts: c1, c2" in summary
 
 
 class TestLocalChanges:

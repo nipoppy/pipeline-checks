@@ -77,7 +77,8 @@ If a pipeline's record has been updated on Zenodo (e.g. by a community admin), i
 }
 ```
 
-`zenodo_ids.json` is automatically updated with new entries when a new pipeline is added.
+A pipeline missing from `zenodo_ids.json` is added if its files match a Zenodo record of the same pipeline version.
+Otherwise, the summary lists it with the reason, e.g. the concept IDs whose files differ.
 
 ## Configuration
 

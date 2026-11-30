@@ -88,6 +88,7 @@ class SyncResult:
     removed: list[str] = field(default_factory=list)
     other_pipeline: list[str] = field(default_factory=list)
     unpublished: list[str] = field(default_factory=list)
+    unlinked: list[str] = field(default_factory=list)
     unchanged: int = 0
 
     @property
@@ -106,6 +107,7 @@ class SyncResult:
                 self.other_pipeline,
             ),
             ("Local changes not published (nothing changed)", self.unpublished),
+            ("Not linked to a Zenodo record (nothing changed)", self.unlinked),
         ]
         lines = ["# Pull from the mirror" + (" (dry run)" if dry_run else ""), ""]
         for title, items in sections:
@@ -136,21 +138,28 @@ def pull_from_mirror(
     # Linked to the version they match, so that the loop below updates them.
     for bundle in discover_bundles(repo_root, pipeline_globs):
         path = relative_path(bundle.path, repo_root)
-        if ids.by_path(path) is not None or bundle.pipeline_type is None:
+        if ids.by_path(path) is not None:
+            continue
+        if bundle.pipeline_type is None:
+            result.unlinked.append(f"`{path}`: unknown pipeline type")
             continue
         try:
             files = bundle_files(bundle.path)
-        except ValueError:
+        except ValueError as error:
+            result.unlinked.append(f"`{path}`: {error}")
             continue
         key = (
             bundle.pipeline_type.value,
             bundle.pipeline_name,
             bundle.pipeline_version,
         )
+        candidates = [
+            entry
+            for entry in index.concepts
+            if _pipeline(entry) == key and entry.concept_id not in ids.records
+        ]
         matches = []
-        for entry in index.concepts:
-            if _pipeline(entry) != key or entry.concept_id in ids.records:
-                continue
+        for entry in candidates:
             record_id = _matching_version(entry, files, mirror)
             if record_id is not None:
                 matches.append((entry.concept_id, record_id))
@@ -158,6 +167,17 @@ def pull_from_mirror(
             concept_id, record_id = matches[0]
             ids.records[concept_id] = ZenodoIdEntry(path=path, record_id=record_id)
             result.added.append(f"`{path}`: concept {concept_id}, record {record_id}")
+        elif matches:
+            concepts = ", ".join(concept_id for concept_id, _ in matches)
+            result.unlinked.append(f"`{path}`: matches several concepts: {concepts}")
+        elif candidates:
+            concepts = ", ".join(
+                f"concept {e.concept_id} (latest record {e.latest_record_id})"
+                for e in candidates
+            )
+            result.unlinked.append(f"`{path}`: files differ from {concepts}")
+        else:
+            result.unlinked.append(f"`{path}`: no Zenodo record of this pipeline")
 
     for concept_id, recorded in sorted(ids.records.items()):
         entry = by_concept.get(concept_id)
