@@ -153,9 +153,10 @@ The tier checks right before the upload, against `CheckContext.validated_report`
 `nipoppy-pipeline-tools pull` brings an authoring repo up to date with Zenodo through the mirror, without calling Zenodo. Options: `--repo-root`, `--mirror` (a local checkout or the base URL of its raw files; default: `main` of `nipoppy/pipeline-store-mirror` on GitHub), `--zenodo-ids` (default `zenodo_ids.json`), `--dry-run`, `--summary <path>` (Markdown for a PR body). Bundle globs come from `setup.yml`. It exits 0 after the summary and 2 on errors.
 
 - **Newer version on Zenodo** (later in the concept's `record_ids`): the bundle's files are replaced with the mirror's `files/` of the latest version exactly (MD5-checked, extra files removed) and `record_id` is updated. Local edits to that bundle are overwritten.
+- **Newer version is a different pipeline:** each pipeline version is its own concept, so if the latest version's type, name or version differs from the bundle's `config.json`, it is reported and nothing changes.
 - **Removed or missing concept:** reported; files are untouched.
 - **Local changes not published:** the bundle's files differ from its recorded version and there is no newer one; reported, nothing changes.
-- **Bundle not in `zenodo_ids.json`:** added only if exactly one unclaimed index entry has the same type, name, version and file MD5 map.
+- **Bundle not in `zenodo_ids.json`:** added only if exactly one unclaimed concept has the same type, name and version and a version (not removed) with the same file MD5 map. The newest such version is recorded, and the bundle is then updated like any other. Older versions' MD5s come from their mirrored `zenodo-record.json`.
 
 `.github/workflows/pull.yml` (`workflow_call`; inputs `pipeline-tools-version`, `mirror`, `zenodo-ids`, `branch`; secret `token`) runs the command and, if anything changed, force-pushes the branch (default `pipeline-tools-pull`), opens or updates one PR with the summary and enables auto-merge (`gh pr merge --auto --squash`). `token` must be a personal access token or GitHub App token with `contents: write` and `pull-requests: write`: a PR opened with `GITHUB_TOKEN` doesn't trigger the required checks, so it would never merge. The repo needs "Allow auto-merge" and required status checks on the default branch.
 

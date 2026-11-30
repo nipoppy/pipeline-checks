@@ -3,29 +3,40 @@
 The mirror (``schemas/mirror.py``) is read from a local checkout or from a base URL
 of raw files; Zenodo is never called. For ``zenodo_ids.json`` this:
 
-- applies a newer latest version of a concept to its bundle and updates ``record_id``;
+- adds bundles without an id whose files match a version of exactly one concept
+  with the same type, name and version, i.e. records the maintainers published;
+- applies a newer latest version of a concept to its bundle and updates
+  ``record_id``, unless the newer version is a different pipeline type, name or
+  version (each pipeline version is its own concept, so that is only reported);
 - reports concepts that are removed from, or missing in, the mirror;
-- adds bundles without an id that match exactly one index entry (same type, name,
-  version and file checksums), i.e. records the maintainers published;
 - reports bundles whose files differ from their recorded version.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from nipoppy_pipeline_tools.bundle import bundle_files, discover_bundles, relative_path
+from nipoppy_pipeline_tools.bundle import (
+    Bundle,
+    bundle_files,
+    discover_bundles,
+    relative_path,
+)
 from nipoppy_pipeline_tools.schemas.mirror import (
     INDEX_FILENAME,
+    RECORD_FILENAME,
     IndexEntry,
     MirrorIndex,
+    record_dir,
 )
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZenodoIdEntry, ZenodoIds
+from nipoppy_pipeline_tools.zenodo import get_file_checksums
 
 DEFAULT_MIRROR = "https://raw.githubusercontent.com/nipoppy/pipeline-store-mirror/main"
 FETCH_TIMEOUT_SECONDS = 60
@@ -68,6 +79,7 @@ class SyncResult:
     updated: list[str] = field(default_factory=list)
     added: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
+    other_pipeline: list[str] = field(default_factory=list)
     unpublished: list[str] = field(default_factory=list)
     unchanged: int = 0
 
@@ -82,6 +94,10 @@ class SyncResult:
             ("Updated to a newer Zenodo version", self.updated),
             ("Added to zenodo_ids.json (published by maintainers)", self.added),
             ("Removed from or missing in the mirror (nothing changed)", self.removed),
+            (
+                "Newer version is a different pipeline (nothing changed)",
+                self.other_pipeline,
+            ),
             ("Local changes not published (nothing changed)", self.unpublished),
         ]
         lines = ["# Pull from the mirror" + (" (dry run)" if dry_run else ""), ""]
@@ -110,30 +126,7 @@ def pull_from_mirror(
     ids = ZenodoIds.read(zenodo_ids_path)
     result = SyncResult()
 
-    for concept_id, recorded in sorted(ids.records.items()):
-        entry = by_concept.get(concept_id)
-        label = f"`{recorded.path}` (concept {concept_id})"
-        if entry is None:
-            result.removed.append(f"{label}: not in the mirror")
-        elif entry.latest_record_id in entry.removed_record_ids:
-            result.removed.append(
-                f"{label}: latest version {entry.latest_record_id} was removed"
-            )
-        elif _is_newer(entry, recorded.record_id):
-            _apply(entry, repo_root / recorded.path, mirror, dry_run)
-            result.updated.append(
-                f"{label}: {recorded.record_id} -> {entry.latest_record_id}"
-            )
-            ids.records[concept_id] = ZenodoIdEntry(
-                path=recorded.path, record_id=entry.latest_record_id
-            )
-        elif recorded.record_id in entry.removed_record_ids:
-            result.removed.append(f"{label}: version {recorded.record_id} was removed")
-        elif _differs(repo_root / recorded.path, entry):
-            result.unpublished.append(f"{label}: files differ from the record")
-        else:
-            result.unchanged += 1
-
+    # Linked to the version they match, so that the loop below updates them.
     for bundle in discover_bundles(repo_root, bundle_globs):
         path = relative_path(bundle.path, repo_root)
         if ids.by_path(path) is not None or bundle.pipeline_type is None:
@@ -147,21 +140,49 @@ def pull_from_mirror(
             bundle.pipeline_name,
             bundle.pipeline_version,
         )
-        matches = [
-            e
-            for e in index.concepts
-            if (e.pipeline_type, e.pipeline_name, e.pipeline_version) == key
-            and _md5s(e) == files
-            and e.concept_id not in ids.records
-        ]
+        matches = []
+        for entry in index.concepts:
+            if _pipeline(entry) != key or entry.concept_id in ids.records:
+                continue
+            record_id = _matching_version(entry, files, mirror)
+            if record_id is not None:
+                matches.append((entry.concept_id, record_id))
         if len(matches) == 1:
-            match = matches[0]
-            ids.records[match.concept_id] = ZenodoIdEntry(
-                path=path, record_id=match.latest_record_id
+            concept_id, record_id = matches[0]
+            ids.records[concept_id] = ZenodoIdEntry(path=path, record_id=record_id)
+            result.added.append(f"`{path}`: concept {concept_id}, record {record_id}")
+
+    for concept_id, recorded in sorted(ids.records.items()):
+        entry = by_concept.get(concept_id)
+        bundle_dir = repo_root / recorded.path
+        label = f"`{recorded.path}` (concept {concept_id})"
+        if entry is None:
+            result.removed.append(f"{label}: not in the mirror")
+        elif entry.latest_record_id in entry.removed_record_ids:
+            result.removed.append(
+                f"{label}: latest version {entry.latest_record_id} was removed"
             )
-            result.added.append(
-                f"`{path}`: concept {match.concept_id}, record {match.latest_record_id}"
+        elif _is_newer(entry, recorded.record_id):
+            if not _same_pipeline(bundle_dir, entry):
+                pipeline_type, name, version = _pipeline(entry)
+                result.other_pipeline.append(
+                    f"{label}: {entry.latest_record_id} is "
+                    f"{pipeline_type} {name} {version}"
+                )
+                continue
+            _apply(entry, bundle_dir, mirror, dry_run)
+            result.updated.append(
+                f"{label}: {recorded.record_id} -> {entry.latest_record_id}"
             )
+            ids.records[concept_id] = ZenodoIdEntry(
+                path=recorded.path, record_id=entry.latest_record_id
+            )
+        elif recorded.record_id in entry.removed_record_ids:
+            result.removed.append(f"{label}: version {recorded.record_id} was removed")
+        elif _differs(bundle_dir, entry):
+            result.unpublished.append(f"{label}: files differ from the record")
+        else:
+            result.unchanged += 1
 
     if result.changed and not dry_run:
         ids.write(zenodo_ids_path)
@@ -170,6 +191,48 @@ def pull_from_mirror(
 
 def _md5s(entry: IndexEntry) -> dict[str, str]:
     return {f.key: f.md5 for f in entry.files}
+
+
+def _pipeline(entry: IndexEntry) -> tuple[str | None, str | None, str | None]:
+    return (entry.pipeline_type, entry.pipeline_name, entry.pipeline_version)
+
+
+def _same_pipeline(bundle_dir: Path, entry: IndexEntry) -> bool:
+    """Whether the bundle at ``bundle_dir``, if any, is the same pipeline version."""
+    try:
+        bundle = Bundle.from_dir(bundle_dir)
+    except FileNotFoundError:
+        return True
+    pipeline_type = bundle.pipeline_type.value if bundle.pipeline_type else None
+    return (pipeline_type, bundle.pipeline_name, bundle.pipeline_version) == (
+        _pipeline(entry)
+    )
+
+
+def _matching_version(
+    entry: IndexEntry, files: dict[str, str], mirror: Mirror
+) -> str | None:
+    """Return the newest version of ``entry`` whose files are ``files``, if any.
+
+    Removed versions are skipped. Older versions' checksums come from their
+    mirrored Zenodo record.
+    """
+    if _md5s(entry) == files:
+        return entry.latest_record_id
+    for record_id in reversed(entry.record_ids):
+        if record_id in (entry.latest_record_id, *entry.removed_record_ids):
+            continue
+        relative = (
+            record_dir(entry.concept_id, record_id) / RECORD_FILENAME
+        ).as_posix()
+        try:
+            record = json.loads(mirror.read_bytes(relative))
+            checksums = get_file_checksums(record)
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise SyncError(f"Invalid {relative}: {error}") from None
+        if {key: md5 for key, (_, md5) in checksums.items()} == files:
+            return record_id
+    return None
 
 
 def _is_newer(entry: IndexEntry, record_id: str) -> bool:

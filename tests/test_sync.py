@@ -26,6 +26,13 @@ def _add_record(mirror: Path, concept: str, record: str, files: dict[str, str]):
     directory.mkdir(parents=True)
     for name, text in files.items():
         (directory / name).write_text(text)
+    record = {
+        "files": [
+            {"key": k, "size": len(v), "checksum": f"md5:{_md5(v)}"}
+            for k, v in files.items()
+        ]
+    }
+    (directory.parent / "zenodo-record.json").write_text(json.dumps(record))
 
 
 def _write_index(mirror: Path, entries: list[dict]) -> None:
@@ -35,7 +42,7 @@ def _write_index(mirror: Path, entries: list[dict]) -> None:
             "latest_record_id": e["latest"],
             "pipeline_type": "processing",
             "pipeline_name": "tool",
-            "pipeline_version": "1.0.0",
+            "pipeline_version": e.get("version", "1.0.0"),
             "config_schema_version": "1",
             "in_nipoppy_community": True,
             "path": f"records/{e['concept']}/{e['latest']}/files",
@@ -118,6 +125,33 @@ class TestNewerVersion:
         assert ZenodoIds.read(repo / "zenodo_ids.json").records["c1"].record_id == "11"
 
 
+class TestOtherPipeline:
+    def test_newer_version_of_another_pipeline_version_not_applied(
+        self, tmp_path, mirror
+    ):
+        v2 = {**V2, "config.json": CONFIG.replace("1.0.0", "2.0.0")}
+        _add_record(mirror, "c1", "10", V1)
+        _add_record(mirror, "c1", "11", v2)
+        _write_index(
+            mirror,
+            [
+                {
+                    "concept": "c1",
+                    "latest": "11",
+                    "files": v2,
+                    "record_ids": ["10", "11"],
+                    "version": "2.0.0",
+                }
+            ],
+        )
+        repo = _repo(tmp_path, V1, {"c1": {"path": PATH, "record_id": "10"}})
+        before = (repo / "zenodo_ids.json").read_text()
+        summary = _sync(repo, mirror)
+        assert "different pipeline" in summary and "tool 2.0.0" in summary
+        assert (repo / PATH / "a.json").read_text() == "one"
+        assert (repo / "zenodo_ids.json").read_text() == before
+
+
 class TestUnchanged:
     def test_nothing_written(self, tmp_path, mirror):
         _add_record(mirror, "c1", "10", V1)
@@ -156,6 +190,32 @@ class TestPublishedLocally:
         assert "concept c1" in summary
         entry = ZenodoIds.read(repo / "zenodo_ids.json").records["c1"]
         assert (entry.path, entry.record_id) == (PATH, "10")
+
+    def test_older_version_is_added_then_updated(self, tmp_path, newer_mirror):
+        repo = _repo(tmp_path, V1)
+        summary = _sync(repo, newer_mirror)
+        assert "concept c1, record 10" in summary and "10 -> 11" in summary
+        assert ZenodoIds.read(repo / "zenodo_ids.json").records["c1"].record_id == "11"
+        assert (repo / PATH / "b.json").read_text() == "two"
+
+    def test_removed_older_version_not_matched(self, tmp_path, mirror):
+        _add_record(mirror, "c1", "10", V1)
+        _add_record(mirror, "c1", "11", V2)
+        _write_index(
+            mirror,
+            [
+                {
+                    "concept": "c1",
+                    "latest": "11",
+                    "files": V2,
+                    "record_ids": ["10", "11"],
+                    "removed": ["10"],
+                }
+            ],
+        )
+        repo = _repo(tmp_path, V1)
+        _sync(repo, mirror)
+        assert not (repo / "zenodo_ids.json").exists()
 
     def test_different_files_not_added(self, tmp_path, mirror):
         _write_index(mirror, [{"concept": "c1", "latest": "10", "files": V2}])
