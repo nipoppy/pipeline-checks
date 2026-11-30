@@ -130,7 +130,7 @@ jobs:
             gh api --method POST "repos/$REPO/issues/$PR_NUMBER/comments" -F body=@comment.md >/dev/null
           fi
 
-  upcoming-nipoppy:
+  upcoming-nipoppy-version:
     name: compatibility with upcoming Nipoppy (report only)
     if: inputs.upcoming-nipoppy-version != ''
     runs-on: ubuntu-latest
