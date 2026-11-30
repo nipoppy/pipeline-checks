@@ -88,7 +88,8 @@ class StepRun(TypedDict, total=False):
     runtime_seconds: float
     peak_memory_mb: float
     log_path: str  # relative to the work directory
-    overlay_flags: list[str]  # flags added for this run
+    timed_out: bool  # the step was killed at its timeout
+    invocation_overrides: dict[str, Any]  # merged over the invocation for this run
 
 
 class EndToEndExtras(TypedDict, total=False):

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
@@ -148,9 +148,10 @@ class EndToEndSetup(_Model):
     steps: list[str] | None = Field(
         default=None, description="Steps to run, in order. Default: all steps."
     )
-    overlay_flags: dict[str, list[str]] = Field(
+    invocation_overrides: dict[str, dict[str, Any]] = Field(
         default_factory=dict,
-        description="Step name to flags added to the real run, e.g. --sloppy.",
+        description="Step name to Boutiques input ids and values merged over the "
+        "step's invocation for the real run only, e.g. {default: {sloppy: true}}.",
     )
     timeout_minutes: PositiveInt | None = Field(
         default=None, description="Default: e2e_defaults.timeout_minutes."

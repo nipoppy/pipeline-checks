@@ -157,27 +157,27 @@ def simulate_bundle(
     except MissingDependencyError:
         raise
     except Exception as error:
-        result.error = f"Could not read {CONFIG_FILENAME}: {_describe(error)}"
+        result.error = f"Could not read {CONFIG_FILENAME}: {describe(error)}"
         return result
-    with _quiet_nipoppy(), _no_host_side_effects():
+    with quiet_nipoppy(), _no_host_side_effects():
         try:
             layout = _create_study(study_root)
             for source in sources:
                 PipelineInstallWorkflow(
                     dpath_root=study_root, source=source, skip_container=True
                 ).run()
-            result.missing_variables = _set_variables(
+            result.missing_variables = set_variables(
                 layout.fpath_config, sources, variables_for
             )
         except Exception as error:
-            result.error = f"Could not install the bundle: {_describe(error)}"
+            result.error = f"Could not install the bundle: {describe(error)}"
             return result
         try:
             steps, result.container_uri = _read_pipeline(
                 runner_class, bundle, study_root
             )
         except Exception as error:
-            result.error = f"Could not load the pipeline config: {_describe(error)}"
+            result.error = f"Could not load the pipeline config: {describe(error)}"
             return result
         for step in steps:
             result.steps[step] = _simulate_step(runner_class, bundle, study_root, step)
@@ -219,7 +219,7 @@ def _create_study(study_root: Path):
     return layout
 
 
-def _set_variables(
+def set_variables(
     fpath_config: Path, sources: list[Path], variables_for: VariablesFor
 ) -> list[str]:
     """Set the variables of every installed pipeline from setup.yml.
@@ -298,7 +298,7 @@ def _simulate_step(
             participant_id, session_id
         )
     except Exception as error:
-        result.error = _describe(error)
+        result.error = describe(error)
         if result.bosh_output:
             result.error += f" ({result.bosh_output})"
     return result
@@ -336,7 +336,7 @@ def _capture(runner, result: StepResult) -> None:
 def _capturing_run_command(result: StepResult):
     def run_command(command, **kwargs):
         args = [str(arg) for arg in command]
-        args[0] = _executable(args[0])
+        args[0] = executable(args[0])
         process = subprocess.run(args, capture_output=True, text=True)
         if process.returncode != 0:
             detail = (process.stderr or process.stdout).strip().splitlines()
@@ -348,7 +348,7 @@ def _capturing_run_command(result: StepResult):
     return run_command
 
 
-def _executable(name: str) -> str:
+def executable(name: str) -> str:
     """Find ``name`` on PATH or next to the Python interpreter."""
     if shutil.which(name):
         return name
@@ -391,7 +391,7 @@ def _no_host_side_effects() -> Iterator[None]:
 
 
 @contextmanager
-def _quiet_nipoppy() -> Iterator[None]:
+def quiet_nipoppy() -> Iterator[None]:
     """Silence Nipoppy's console logging and warnings; drop added log handlers.
 
     A filter is used rather than handler levels, since every Nipoppy workflow
@@ -418,6 +418,7 @@ def _drop_record(record: logging.LogRecord) -> bool:
     return False
 
 
-def _describe(error: BaseException) -> str:
+def describe(error: BaseException) -> str:
+    """Return the error as ``Type: message``."""
     message = str(error).strip() or type(error).__name__
     return f"{type(error).__name__}: {message}"

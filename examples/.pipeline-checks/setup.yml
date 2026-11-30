@@ -17,8 +17,9 @@ pipelines:
         dataset_version: 1.0.2
       participant_id: "01"
       session_id: test
-      overlay_flags:
-        default: [--sloppy]
+      invocation_overrides:
+        default:
+          sloppy: true
       timeout_minutes: 600
     versions:
       "20.2.7":              # ...except this one, which replaces the block above

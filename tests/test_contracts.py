@@ -381,7 +381,7 @@ class TestConfig:
         config = load_config(EXAMPLES)
         assert config.policy.exemptions and config.policy_path and config.setup_path
         latest = config.setup.for_pipeline("fmriprep", "24.1.1")
-        assert latest.e2e.overlay_flags == {"default": ["--sloppy"]}
+        assert latest.e2e.invocation_overrides == {"default": {"sloppy": True}}
         old = config.setup.for_pipeline("fmriprep", "20.2.7")
         assert old.e2e is None and "TEMPLATEFLOW_HOME" not in old.variables
         assert config.setup.for_pipeline("qsiprep", "1.0.0") is None

@@ -64,7 +64,7 @@ A pipeline entry applies to every pipeline type with that name. Use `versions:` 
 
 `bundle_globs` and `reference` must be relative to the repo root, without `..`. Bundles must be inside the repo root. In a git repo, discovery skips bundles whose `config.json` isn't tracked by git.
 
-End-to-end test data is set in `e2e.data`, with a `type`. The only type so far is `openneuro` (`dataset_id`, `dataset_version`); new types are added to the same field. `e2e.participant_id` and `e2e.session_id` choose what to run. Bidsification pipelines aren't supported by the end-to-end tier yet.
+End-to-end test data is set in `e2e.data`, with a `type`. The only type so far is `openneuro` (`dataset_id`, `dataset_version`); new types are added to the same field. `e2e.participant_id` and `e2e.session_id` choose what to run; `e2e.steps` the steps (default: every step with a descriptor or invocation file, in bundle order). `e2e.invocation_overrides` maps a step name to Boutiques input ids and values that are merged (top-level keys replace) over that step's invocation in the study's installed copy of the bundle, for the real run only; the file is restored afterwards. Bidsification and extraction pipelines aren't supported by the end-to-end tier yet.
 
 ## Policy
 
@@ -143,6 +143,22 @@ These are the interfaces between the VM setup (`infra/`) and the end-to-end tier
 - **Logs** go under `<work-dir>/logs/`; the VM collects them as artifacts. `StepRun.log_path` is relative to the work directory.
 - Pipeline containers run without network, like on most HPC compute nodes, so everything a pipeline downloads at runtime must come from the caches. The VM keeps a copy of every TemplateFlow template (about 12 GB), refreshed weekly.
 - OpenNeuro datasets keep their full file tree, so the full-dataset simulation sees every participant and session. Imaging files are real only for the participant (and session) being tested; for everyone else they are empty placeholders. Text files (JSON sidecars, TSVs, top-level files) are real everywhere, so metadata can be parsed. Participants fetched for earlier runs keep their real files.
+
+## End-to-end tier
+
+Preconditions, each a `SkipTier`: `$PIPELINE_CHECKS_CACHE_FETCH` is set; the pipeline has an `e2e` setup; it is a processing pipeline; `--work-dir` is given; the image digest is known (the simulation tier's `image_digest`, else resolved from the image tag with the simulation tier's registry helper). The runner has already refused the tier unless the static safety checks ran and none blocks.
+
+The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dataset (`openneuro ...`), builds a study, then runs everything once, on the first check; each check reads the outcome.
+
+- **Study** at `<work-dir>/end_to_end/<name>-<version>/`, made with Nipoppy's `InitWorkflow` and `PipelineInstallWorkflow` (bundle from its local directory, pipeline variables from `setup.yml`). The study's `bids` directory is a symlink to the read-only dataset root (`InitWorkflow(bids_source=..., mode="symlink")`), so nothing is copied and Nipoppy never writes to it; the manifest is built from the dataset's participants and sessions. The container is the cached SIF, set as `CONTAINER_INFO.FILE` in the study's installed `config.json` (the local bundle is untouched).
+- **Phase 1, `end-to-end/simulate-all`:** `nipoppy process --simulate` for each step, no participant filter and no overrides; every step must exit 0. If one fails, nothing runs for real and the other checks are skipped.
+- **Phase 2, `end-to-end/run`:** `nipoppy process` for the configured participant and session, one subprocess per step, in order, with that step's overrides merged. Each runs with the step's `timeout_minutes` (else `e2e_defaults.timeout_minutes`); on timeout the process group gets SIGTERM, then SIGKILL after 30 s, and the step is recorded with `exit_code` 124 and `timed_out`. Output goes to `<work-dir>/logs/<name>-<version>/<step>.log` (`simulate-<step>.log` and `tracker-<step>.log` for the others). `StepRun.peak_memory_mb` is the child's `ru_maxrss` from `wait4`.
+- **`end-to-end/tracker`:** `nipoppy track-processing` for each step that has a tracker config, for the same participant and session; the status in the processing status table must be `SUCCESS`.
+- **`end-to-end/log-placeholders`:** no `[[NAME]]` (identifier between double brackets) in any log under the bundle's log directory. Nipoppy runs with a very wide console so that lines aren't wrapped.
+- **`end-to-end/runtime`** (warning): each step's runtime against `TIME` (Slurm syntax) of that step's `HPC_CONFIG_FILE`, since an HPC job is one step. Skipped if no step has one.
+- **`end-to-end/outputs`** (info): files in the pipeline's output directory that no tracker path (templated for the participant and session) covers; listed in `untracked_outputs`.
+
+`StepRun` has `exit_code`, `runtime_seconds`, `peak_memory_mb`, `log_path`, `timed_out` and `invocation_overrides`.
 
 ## Reuse of Nipoppy
 

@@ -147,7 +147,7 @@ def check_image_digest(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     The URI is rendered by Nipoppy's pipeline config model, with the pipeline
     variables from setup.yml applied. It doesn't need the installed study.
     """
-    uri = _container_uri(bundle, ctx)
+    uri = container_uri(bundle, ctx)
     if not uri:
         return []
     if "[[" in uri:
@@ -292,7 +292,7 @@ def _load(
     return loaded
 
 
-def _container_uri(bundle: Bundle, ctx: CheckContext) -> str | None:
+def container_uri(bundle: Bundle, ctx: CheckContext) -> str | None:
     """Return CONTAINER_INFO.URI with pipeline name, version and variables."""
     config_class = PIPELINE_CONFIG_CLASSES.get(bundle.pipeline_type)
     try:

@@ -1,0 +1,442 @@
+"""Tests for the end-to-end tier, with a fake cache-fetch and a fake Nipoppy CLI."""
+
+import json
+import shutil
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+from nipoppy_pipeline_checks.bundle import Bundle
+from nipoppy_pipeline_checks.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
+from nipoppy_pipeline_checks.checks import CheckContext, run_tier
+from nipoppy_pipeline_checks.checks import end_to_end as e2e
+from nipoppy_pipeline_checks.checks.end_to_end import run as e2e_run
+from nipoppy_pipeline_checks.config import ChecksConfig, Setup
+from nipoppy_pipeline_checks.findings import Tier, TierResult, TierStatus
+
+DATA = Path(__file__).parent / "data" / "simulation"
+DIGEST = "docker.io/example/tool@sha256:" + "a" * 64
+E2E_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.END_TO_END}
+
+FAKE_FETCH = """\
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$*" >>"$FAKE_ROOT/fetch.log"
+case $1 in
+    image) touch "$FAKE_ROOT/image.sif"; echo "$FAKE_ROOT/image.sif" ;;
+    openneuro) echo "$FAKE_ROOT/dataset" ;;
+    *) exit 2 ;;
+esac
+"""
+
+# Fake of the Nipoppy CLI. FAKE_* environment variables choose its behavior.
+FAKE_NIPOPPY = """\
+#!{python}
+import json, os, sys, time
+from pathlib import Path
+import nipoppy.utils.utils  # noqa: F401  (same environment as the real CLI)
+from nipoppy.env import PipelineTypeEnum
+from nipoppy.layout import DatasetLayout
+from nipoppy.tabular.processing_status import ProcessingStatusTable
+
+args = sys.argv[1:]
+command = args[0]
+options = {{a: args[i + 2] for i, a in enumerate(args[1:], 0)
+            if a.startswith("--") and a != "--simulate" and i + 2 < len(args)}}
+study = Path(options["--study"])
+layout = DatasetLayout(study)
+bundle_dir = layout.get_dpath_pipeline_bundle(
+    PipelineTypeEnum.PROCESSING, options["--pipeline"], options["--pipeline-version"]
+)
+call = {{
+    "args": args,
+    "invocation": json.loads((bundle_dir / "invocation.json").read_text()),
+    "container": json.loads((bundle_dir / "config.json").read_text())[
+        "CONTAINER_INFO"
+    ]["FILE"],
+    "bids_is_symlink": layout.dpath_bids.is_symlink(),
+}}
+with open(os.environ["FAKE_ROOT"] + "/calls.jsonl", "a") as f:
+    f.write(json.dumps(call) + "\\n")
+simulate = "--simulate" in args
+print("tracker log" if command == "track-processing" else "nipoppy log")
+if os.environ.get("FAKE_LOG_TEXT") and not simulate:
+    print(os.environ["FAKE_LOG_TEXT"])
+if command == "process":
+    if simulate:
+        sys.exit(int(os.environ.get("FAKE_EXIT_SIMULATE", "0")))
+    time.sleep(float(os.environ.get("FAKE_SLEEP", "0")))
+    output = layout.get_dpath_pipeline_output(
+        options["--pipeline"], options["--pipeline-version"]
+    ) / "sub-01" / "ses-01"
+    output.mkdir(parents=True)
+    (output / "result.txt").write_text("ok")
+    (output / "extra.txt").write_text("not tracked")
+    sys.exit(int(os.environ.get("FAKE_EXIT_RUN", "0")))
+else:
+    status = os.environ.get("FAKE_TRACKER_STATUS", "SUCCESS")
+    table = ProcessingStatusTable().add_or_update_records(
+        {{
+            "participant_id": "01",
+            "session_id": "01",
+            "pipeline_name": options["--pipeline"],
+            "pipeline_version": options["--pipeline-version"],
+            "pipeline_step": options["--pipeline-step"],
+            "status": status,
+        }}
+    )
+    table.save_with_backup(layout.fpath_processing_status)
+    sys.exit(int(os.environ.get("FAKE_EXIT_TRACKER", "0")))
+"""
+
+
+def executable_file(path: Path, content: str) -> Path:
+    path.write_text(content)
+    path.chmod(path.stat().st_mode | stat.S_IXUSR)
+    return path
+
+
+@pytest.fixture
+def fake_root(tmp_path, monkeypatch) -> Path:
+    """A fake cache-fetch command, a fake Nipoppy CLI and a tiny BIDS dataset."""
+    root = tmp_path / "fake"
+    for participant in ("01", "02"):
+        anat = root / "dataset" / f"sub-{participant}" / "ses-01" / "anat"
+        anat.mkdir(parents=True)
+        (anat / f"sub-{participant}_ses-01_T1w.nii.gz").write_bytes(b"")
+    fetch = executable_file(root / "cache-fetch.sh", FAKE_FETCH)
+    nipoppy = executable_file(
+        root / "nipoppy", FAKE_NIPOPPY.format(python=sys.executable)
+    )
+    monkeypatch.setenv("FAKE_ROOT", str(root))
+    monkeypatch.setenv(e2e_run.CACHE_FETCH_ENV, str(fetch))
+    monkeypatch.setattr(e2e_run, "executable", lambda name: str(nipoppy))
+    return root
+
+
+def make_bundle(repo: Path, hpc_time="1:00:00", pipeline_type=None) -> Bundle:
+    """Copy the test bundle into ``repo``, adding a tracker and an HPC config."""
+    path = repo / "pipelines" / "processing" / "tool-1.0.0"
+    shutil.copytree(DATA / "tool-1.0.0", path)
+    config = json.loads((path / "config.json").read_text())
+    config["STEPS"][0]["TRACKER_CONFIG_FILE"] = "tracker.json"
+    config["STEPS"][0]["HPC_CONFIG_FILE"] = "hpc.json"
+    if pipeline_type:
+        config["PIPELINE_TYPE"] = pipeline_type
+    (path / "config.json").write_text(json.dumps(config))
+    tracker = {
+        "SCHEMA_VERSION": "1",
+        "PATHS": [
+            "[[NIPOPPY_BIDS_PARTICIPANT_ID]]/[[NIPOPPY_BIDS_SESSION_ID]]/result.txt"
+        ],
+        "PARTICIPANT_SESSION_DIR": (
+            "[[NIPOPPY_BIDS_PARTICIPANT_ID]]/[[NIPOPPY_BIDS_SESSION_ID]]"
+        ),
+    }
+    (path / "tracker.json").write_text(json.dumps(tracker))
+    (path / "hpc.json").write_text(json.dumps({"TIME": hpc_time}))
+    return Bundle.from_dir(path)
+
+
+def make_ctx(tmp_path, bundle, e2e=True, **e2e_options) -> CheckContext:
+    entry = {"variables": {"LICENSE_FILE": "/opt/pipeline-checks/licenses/l.txt"}}
+    if e2e:
+        entry["e2e"] = {
+            "data": {
+                "type": "openneuro",
+                "dataset_id": "ds000001",
+                "dataset_version": "1.0.0",
+            },
+            "participant_id": "01",
+            "session_id": "01",
+            **e2e_options,
+        }
+    safety = TierResult(
+        Tier.STATIC, TierStatus.PASSED, checks_run=sorted(SAFETY_CHECK_IDS)
+    )
+    simulation = TierResult(
+        Tier.SIMULATION, TierStatus.PASSED, extras={"image_digest": DIGEST}
+    )
+    return CheckContext(
+        repo_root=tmp_path / "repo",
+        config=ChecksConfig(setup=Setup.model_validate({"pipelines": {"tool": entry}})),
+        bundles=[bundle],
+        work_dir=tmp_path / "work",
+        prior_results={Tier.STATIC: safety, Tier.SIMULATION: simulation},
+    )
+
+
+@pytest.fixture
+def repo(tmp_path) -> Path:
+    return tmp_path / "repo"
+
+
+def calls(fake_root: Path) -> list[dict]:
+    lines = (fake_root / "calls.jsonl").read_text().splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def by_id(result, check_id):
+    return [f for f in result.findings if f.check_id == check_id]
+
+
+def run(tmp_path, repo, **options):
+    bundle = make_bundle(repo)
+    ctx = make_ctx(tmp_path, bundle, **options)
+    return run_tier(Tier.END_TO_END, bundle, ctx)
+
+
+def test_tier_is_complete():
+    from nipoppy_pipeline_checks.checks import REGISTRY
+
+    assert e2e.COMPLETE
+    assert {i for i, s in REGISTRY.items() if s.tier == Tier.END_TO_END} == E2E_IDS
+
+
+class TestSkips:
+    def test_not_on_runner(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.delenv(e2e_run.CACHE_FETCH_ENV)
+        result = run(tmp_path, repo)
+        assert result.status == TierStatus.SKIPPED
+        assert "not on the end-to-end runner" in result.skipped_reason.lower()
+
+    def test_no_e2e_setup(self, tmp_path, repo, fake_root):
+        result = run(tmp_path, repo, e2e=False)
+        assert result.status == TierStatus.SKIPPED
+        assert "No end-to-end setup" in result.skipped_reason
+        assert not (fake_root / "fetch.log").exists()
+
+    @pytest.mark.parametrize("kind", ["bidsification", "extraction"])
+    def test_unsupported_pipeline_types(self, tmp_path, repo, fake_root, kind):
+        bundle = make_bundle(repo, pipeline_type=kind)
+        result = run_tier(Tier.END_TO_END, bundle, make_ctx(tmp_path, bundle))
+        assert result.status == TierStatus.SKIPPED
+        assert kind in result.skipped_reason
+
+    def test_unresolvable_digest_skips(self, tmp_path, repo, fake_root, monkeypatch):
+        def offline(image):
+            raise e2e.registry.RegistryUnavailableError("offline")
+
+        monkeypatch.setattr(e2e.registry, "resolve_digest", offline)
+        bundle = make_bundle(repo)
+        ctx = make_ctx(tmp_path, bundle)
+        del ctx.prior_results[Tier.SIMULATION]
+        result = run_tier(Tier.END_TO_END, bundle, ctx)
+        assert result.status == TierStatus.SKIPPED
+        assert "offline" in result.skipped_reason
+
+    def test_digest_resolved_when_simulation_didnt_run(
+        self, tmp_path, repo, fake_root, monkeypatch
+    ):
+        monkeypatch.setattr(
+            e2e.registry, "resolve_digest", lambda image: "sha256:" + "b" * 64
+        )
+        bundle = make_bundle(repo)
+        ctx = make_ctx(tmp_path, bundle)
+        del ctx.prior_results[Tier.SIMULATION]
+        result = run_tier(Tier.END_TO_END, bundle, ctx)
+        assert result.extras["image_digest"] == (
+            "docker.io/example/tool@sha256:" + "b" * 64
+        )
+
+
+class TestPassingRun:
+    def test_everything_passes(self, tmp_path, repo, fake_root):
+        result = run(tmp_path, repo)
+        assert result.status == TierStatus.PASSED, result.findings
+        assert sorted(result.checks_run) == sorted(E2E_IDS)
+        assert not result.skipped_checks
+
+    def test_fetch_arguments(self, tmp_path, repo, fake_root):
+        run(tmp_path, repo)
+        fetched = (fake_root / "fetch.log").read_text().splitlines()
+        assert fetched == [f"image docker://{DIGEST}", "openneuro ds000001 1.0.0 01 01"]
+
+    def test_fetch_without_session(self, tmp_path, repo, fake_root):
+        run(tmp_path, repo, session_id=None)
+        fetched = (fake_root / "fetch.log").read_text().splitlines()
+        assert fetched[1] == "openneuro ds000001 1.0.0 01"
+
+    def test_study_wiring(self, tmp_path, repo, fake_root):
+        run(tmp_path, repo)
+        for call in calls(fake_root):
+            assert call["bids_is_symlink"]
+            assert call["container"] == str(fake_root / "image.sif")
+        study = tmp_path / "work" / "end_to_end" / "tool-1.0.0"
+        assert (study / "bids").resolve() == (fake_root / "dataset").resolve()
+
+    def test_simulate_all_then_real_run_then_tracker(self, tmp_path, repo, fake_root):
+        run(tmp_path, repo)
+        sequence = [
+            (c["args"][0], "--simulate" in c["args"], "--participant-id" in c["args"])
+            for c in calls(fake_root)
+        ]
+        assert sequence == [
+            ("process", True, False),
+            ("process", False, True),
+            ("track-processing", False, True),
+        ]
+        real = calls(fake_root)[1]["args"]
+        assert real[real.index("--participant-id") + 1] == "01"
+        assert real[real.index("--session-id") + 1] == "01"
+        assert real[real.index("--pipeline-step") + 1] == "default"
+
+    def test_extras_shape(self, tmp_path, repo, fake_root):
+        extras = run(tmp_path, repo).extras
+        assert extras["dataset"] == "openneuro:ds000001@1.0.0"
+        assert extras["participant_id"] == "01" and extras["session_id"] == "01"
+        assert extras["image_digest"] == DIGEST
+        step = extras["steps"]["default"]
+        assert step["exit_code"] == 0
+        assert step["runtime_seconds"] >= 0 and step["peak_memory_mb"] > 0
+        assert step["log_path"] == "logs/tool-1.0.0/default.log"
+        assert step["invocation_overrides"] == {}
+        assert (
+            (tmp_path / "work" / step["log_path"]).read_text().startswith("nipoppy log")
+        )
+        assert extras["untracked_outputs"] == ["sub-01/ses-01/extra.txt"]
+
+    def test_untracked_outputs_is_info(self, tmp_path, repo, fake_root):
+        result = run(tmp_path, repo)
+        [finding] = by_id(result, "end-to-end/outputs")
+        assert not finding.blocking and "extra.txt" in finding.message
+
+
+class TestInvocationOverrides:
+    def test_applied_to_real_run_only(self, tmp_path, repo, fake_root):
+        run(tmp_path, repo, invocation_overrides={"default": {"nprocs": 1, "x": True}})
+        simulate, real, tracker = calls(fake_root)
+        assert (
+            simulate["invocation"]["nprocs"] == 4 and "x" not in simulate["invocation"]
+        )
+        assert real["invocation"]["nprocs"] == 1 and real["invocation"]["x"] is True
+        assert tracker["invocation"]["nprocs"] == 4
+
+    def test_recorded_in_extras(self, tmp_path, repo, fake_root):
+        result = run(tmp_path, repo, invocation_overrides={"default": {"nprocs": 1}})
+        assert result.extras["steps"]["default"]["invocation_overrides"] == {
+            "nprocs": 1
+        }
+
+    def test_unknown_step(self, tmp_path, repo, fake_root):
+        result = run(tmp_path, repo, steps=["nope"])
+        assert result.status == TierStatus.FAILED
+        [finding] = by_id(result, "end-to-end/simulate-all")
+        assert "nope" in finding.message
+        assert not (fake_root / "calls.jsonl").exists()
+
+
+class TestFailures:
+    def test_simulate_all_fails(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv("FAKE_EXIT_SIMULATE", "3")
+        result = run(tmp_path, repo)
+        assert result.status == TierStatus.FAILED
+        [finding] = by_id(result, "end-to-end/simulate-all")
+        assert "code 3" in finding.message and finding.blocking
+        assert len(calls(fake_root)) == 1  # nothing ran for real
+        assert "end-to-end/run" in result.skipped_checks
+
+    def test_run_fails(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv("FAKE_EXIT_RUN", "2")
+        result = run(tmp_path, repo)
+        [finding] = by_id(result, "end-to-end/run")
+        assert "code 2" in finding.message and finding.blocking
+        assert result.extras["steps"]["default"]["exit_code"] == 2
+
+    def test_timeout_kills_the_step(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv("FAKE_SLEEP", "30")
+        monkeypatch.setattr(e2e, "_timeout_minutes", lambda bundle, ctx: 0.03)
+        monkeypatch.setattr(e2e_run, "TERMINATE_GRACE_SECONDS", 2)
+        result = run(tmp_path, repo)
+        [finding] = by_id(result, "end-to-end/run")
+        assert "timed out" in finding.message
+        step = result.extras["steps"]["default"]
+        assert step["timed_out"] and step["exit_code"] == e2e_run.TIMEOUT_EXIT_CODE
+        assert step["runtime_seconds"] < 20
+
+    def test_fetch_failure(self, tmp_path, repo, fake_root):
+        (fake_root / "cache-fetch.sh").write_text("#!/usr/bin/env bash\nexit 1\n")
+        result = run(tmp_path, repo)
+        [finding] = by_id(result, "end-to-end/simulate-all")
+        assert "Couldn't fetch" in finding.message
+        assert result.status == TierStatus.FAILED
+
+
+class TestTracker:
+    @pytest.mark.parametrize("status", ["FAIL", "INCOMPLETE"])
+    def test_status_not_success(self, tmp_path, repo, fake_root, monkeypatch, status):
+        monkeypatch.setenv("FAKE_TRACKER_STATUS", status)
+        result = run(tmp_path, repo)
+        [finding] = by_id(result, "end-to-end/tracker")
+        assert status in finding.message and finding.blocking
+
+    def test_tracker_crash(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv("FAKE_EXIT_TRACKER", "1")
+        monkeypatch.setenv("FAKE_TRACKER_STATUS", "SUCCESS")
+        result = run(tmp_path, repo)
+        [finding] = by_id(result, "end-to-end/tracker")
+        assert "exited with code 1" in finding.message
+
+
+class TestLogPlaceholders:
+    def test_detected(self, tmp_path, repo, fake_root, monkeypatch):
+        monkeypatch.setenv(
+            "FAKE_LOG_TEXT", "cmd [[NIPOPPY_DPATH_BIDS]] [[MYVAR]] [[1, 2]]"
+        )
+        result = run(tmp_path, repo)
+        findings = by_id(result, "end-to-end/log-placeholders")
+        assert {f.subject for f in findings} == {
+            "logs/tool-1.0.0/default.log",
+            "logs/tool-1.0.0/tracker-default.log",
+        }
+        finding = findings[0]
+        assert "[[NIPOPPY_DPATH_BIDS]]" in finding.message
+        assert "[[1, 2]]" not in finding.message
+        assert finding.blocking
+
+    def test_none_found(self, tmp_path, repo, fake_root):
+        assert not by_id(run(tmp_path, repo), "end-to-end/log-placeholders")
+
+
+class TestRuntime:
+    def test_over_hpc_time_warns(self, tmp_path, repo, fake_root):
+        bundle = make_bundle(repo, hpc_time="0:00:00")
+        ctx = make_ctx(tmp_path, bundle)
+        result = run_tier(Tier.END_TO_END, bundle, ctx)
+        [finding] = by_id(result, "end-to-end/runtime")
+        assert finding.severity.value == "warning" and not finding.blocking
+        assert result.status == TierStatus.PASSED
+
+    def test_within_hpc_time(self, tmp_path, repo, fake_root):
+        assert not by_id(run(tmp_path, repo), "end-to-end/runtime")
+
+    @pytest.mark.parametrize(
+        ("value", "seconds"),
+        [
+            ("90", 5400),
+            ("5:30", 330),
+            ("1:00:00", 3600),
+            ("2-12", 216000),
+            ("1-02:03:04", 93784),
+            (30, 1800),
+            ("soon", None),
+            (None, None),
+            (True, None),
+        ],
+    )
+    def test_parse_hpc_time(self, value, seconds):
+        assert e2e_run.parse_hpc_time(value) == seconds
+
+
+def test_read_only_dataset_is_not_modified(tmp_path, repo, fake_root):
+    dataset = fake_root / "dataset"
+    before = sorted(p.relative_to(dataset) for p in dataset.rglob("*"))
+    dataset.chmod(0o555)
+    try:
+        result = run(tmp_path, repo)
+    finally:
+        dataset.chmod(0o755)
+    assert sorted(p.relative_to(dataset) for p in dataset.rglob("*")) == before
+    assert result.status == TierStatus.PASSED, result.findings
