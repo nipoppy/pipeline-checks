@@ -17,9 +17,9 @@ dependencies = [
     "packaging",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 test = ["pytest"]
-dev = ["prek"]
+dev = ["prek", {include-group = "test"}]
 
 [project.scripts]
 nipoppy-pipeline-check = "nipoppy_pipeline_checks.cli:main"
