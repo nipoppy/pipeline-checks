@@ -34,6 +34,12 @@ from nipoppy_pipeline_checks.config import (
     load_config,
 )
 from nipoppy_pipeline_checks.findings import TIER_ORDER, BundleReport, Report, Tier
+from nipoppy_pipeline_checks.sync import (
+    DEFAULT_MIRROR,
+    Mirror,
+    SyncError,
+    sync_from_mirror,
+)
 from nipoppy_pipeline_checks.zenodo import ZenodoClient
 
 EXIT_OK, EXIT_BLOCKING, EXIT_USAGE = 0, 1, 2
@@ -582,3 +588,62 @@ def publish(
     except Exception as error:
         raise SetupError(f"Upload failed: {error}") from error
     click.echo(f"Record id: {workflow.record_id}")
+
+
+@main.command("sync-from-mirror")
+@click.option(
+    "--repo-root",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=".",
+    show_default=True,
+    help="Repo root. Bundle globs and --zenodo-ids are relative to it.",
+)
+@click.option(
+    "--mirror",
+    default=DEFAULT_MIRROR,
+    show_default=True,
+    help="Local checkout of pipeline-store-mirror, or base URL of its raw files.",
+)
+@click.option(
+    "--zenodo-ids",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default="zenodo_ids.json",
+    show_default=True,
+    help="zenodo_ids.json, relative to the repo root.",
+)
+@click.option(
+    "--dry-run", is_flag=True, help="Report what would change; write nothing."
+)
+@click.option(
+    "--summary",
+    "summary_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="Write a Markdown summary (for a PR body) to this path.",
+)
+def sync_from_mirror_command(
+    repo_root: Path,
+    mirror: str,
+    zenodo_ids: Path,
+    dry_run: bool,
+    summary_path: Path | None,
+) -> None:
+    """Update bundles and zenodo_ids.json from the mirror, without calling Zenodo.
+
+    Exits 0 after printing a summary; non-zero only for errors.
+    """
+    _require_parent(summary_path, "--summary")
+    try:
+        config = load_config(repo_root / CONFIG_DIRNAME)
+        result = sync_from_mirror(
+            repo_root,
+            Mirror(mirror),
+            repo_root / zenodo_ids,
+            config.setup.bundle_globs,
+            dry_run=dry_run,
+        )
+    except (SyncError, ValueError) as error:
+        raise SetupError(str(error)) from None
+    summary = result.to_markdown(dry_run)
+    click.echo(summary)
+    if summary_path:
+        summary_path.write_text(summary)

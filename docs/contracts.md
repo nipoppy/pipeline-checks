@@ -148,6 +148,17 @@ The tier checks right before the upload, against `CheckContext.validated_report`
 - `.github/workflows/validate.yml` (`workflow_call`) checks out the calling repo with full history and the action at `pipeline-checks-ref`, runs it with `--changed-since <PR base sha>` on pull requests (every bundle on other events), uploads the JSON report and Markdown as an artifact, and posts or updates one PR comment (marked with `<!-- nipoppy-pipeline-checks -->`) only if the PR's head repo is the same repo. Fork PRs get the job summary only. The workflow needs `contents: read` and `pull-requests: write`; the caller must grant both.
 - A second job in `validate.yml`, `upcoming-nipoppy` (input of the same name, default `main`; empty skips it), installs that Nipoppy and runs only the `compatibility` tier. It is report-only (`continue-on-error`), writes to the job summary and its own artifact, and doesn't post a PR comment. The action's `nipoppy-version` input accepts a release, `main` or a full commit SHA.
 
+## Sync from the mirror
+
+`nipoppy-pipeline-check sync-from-mirror` brings an authoring repo up to date with Zenodo through the mirror, without calling Zenodo. Options: `--repo-root`, `--mirror` (a local checkout or the base URL of its raw files; default: `main` of `nipoppy/pipeline-store-mirror` on GitHub), `--zenodo-ids` (default `zenodo_ids.json`), `--dry-run`, `--summary <path>` (Markdown for a PR body). Bundle globs come from `setup.yml`. It exits 0 after the summary and 2 on errors.
+
+- **Newer version on Zenodo** (later in the concept's `record_ids`): the bundle's files are replaced with the mirror's `files/` of the latest version exactly (MD5-checked, extra files removed) and `record_id` is updated. Local edits to that bundle are overwritten.
+- **Removed or missing concept:** reported; files are untouched.
+- **Local changes not published:** the bundle's files differ from its recorded version and there is no newer one; reported, nothing changes.
+- **Bundle not in `zenodo_ids.json`:** added only if exactly one unclaimed index entry has the same type, name, version and file MD5 map.
+
+`.github/workflows/sync-from-mirror.yml` (`workflow_call`; inputs `pipeline-checks-version`, `mirror`, `zenodo-ids`, `branch`; secret `token`) runs the command and, if anything changed, force-pushes the branch (default `sync-from-mirror`), opens or updates one PR with the summary and enables auto-merge (`gh pr merge --auto --squash`). `token` must be a personal access token or GitHub App token with `contents: write` and `pull-requests: write`: a PR opened with `GITHUB_TOKEN` doesn't trigger the required checks, so it would never merge. The repo needs "Allow auto-merge" and required status checks on the default branch.
+
 ## Bundle files
 
 A bundle is identified by the MD5 checksum of each of its files, by file name (`bundle_files`). This is what `nipoppy pipeline upload` compares and what Zenodo stores for every record file, so a bundle can be matched against a record from its metadata alone, without downloading files. It covers every file, because upload sends every file. A bundle with a subdirectory has no file map; `nipoppy/bundle-layout` reports the subdirectory.
