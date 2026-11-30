@@ -9,6 +9,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, TypedDict
 
+from nipoppy_pipeline_tools.schemas.versioning import require_major_version
+
 # Version of the JSON report format. Readers refuse another major version and
 # ignore unknown fields within the same major version. New tier, status or
 # severity values need a new major version, because older readers reject them.
@@ -191,11 +193,7 @@ class Report:
         Unknown fields are ignored. Raises ValueError if the major schema version
         differs.
         """
-        major = str(data.get("schema_version", "")).split(".")[0]
-        if major != REPORT_SCHEMA_VERSION.split(".")[0]:
-            raise ValueError(
-                f"Unsupported report schema version {data.get('schema_version')!r}."
-            )
+        require_major_version(data, REPORT_SCHEMA_VERSION, "The report")
         bundles = []
         for bundle in data["pipelines"]:
             tiers = {}
