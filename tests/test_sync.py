@@ -257,6 +257,18 @@ class TestDryRun:
 
 
 class TestErrors:
+    def test_other_major_index_version_fails(self, tmp_path, mirror):
+        _write_index(mirror, [])
+        index = json.loads((mirror / "index.json").read_text())
+        index["schema_version"] = "2.0"
+        (mirror / "index.json").write_text(json.dumps(index))
+        repo = _repo(tmp_path, V1)
+        result = CliRunner().invoke(
+            main, ["pull", "--repo-root", str(repo), "--mirror", str(mirror)]
+        )
+        assert result.exit_code == 2
+        assert "schema_version" in result.output
+
     def test_missing_mirror_fails(self, tmp_path):
         repo = _repo(tmp_path, V1)
         result = CliRunner().invoke(

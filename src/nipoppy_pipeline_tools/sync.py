@@ -30,11 +30,13 @@ from nipoppy_pipeline_tools.bundle import (
 )
 from nipoppy_pipeline_tools.schemas.mirror import (
     INDEX_FILENAME,
+    INDEX_SCHEMA_VERSION,
     RECORD_FILENAME,
     IndexEntry,
     MirrorIndex,
     record_dir,
 )
+from nipoppy_pipeline_tools.schemas.versioning import require_major_version
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZenodoIdEntry, ZenodoIds
 from nipoppy_pipeline_tools.zenodo import get_file_checksums
 
@@ -67,7 +69,12 @@ class Mirror:
     def read_index(self) -> MirrorIndex:
         """Return the mirror's ``index.json``."""
         try:
-            return MirrorIndex.model_validate_json(self.read_bytes(INDEX_FILENAME))
+            data = require_major_version(
+                json.loads(self.read_bytes(INDEX_FILENAME)),
+                INDEX_SCHEMA_VERSION,
+                INDEX_FILENAME,
+            )
+            return MirrorIndex.model_validate(data)
         except ValueError as error:
             raise SyncError(f"Invalid {INDEX_FILENAME}: {error}") from None
 
