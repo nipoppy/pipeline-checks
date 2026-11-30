@@ -50,7 +50,9 @@ nipoppy-pipeline-tools publish pipelines/processing/mriqc-24.0.2 --zenodo-token-
 
 Runs the static, simulation and publication tiers, asks for confirmation, then uploads with `nipoppy pipeline upload`.
 Nothing is uploaded if any check fails.
-If `--zenodo-id` is passed, a new version of that existing record will be created.
+If the pipeline is listed in `zenodo_ids.json`, a new version of its record will be created.
+Otherwise, `--zenodo-id` gives the record to create a new version of; without it, a new record will be created.
+A `--zenodo-id` that doesn't match the pipeline's entry in `zenodo_ids.json` is refused.
 If `--community` is passed, an inclusion request for the Nipoppy Zenodo community will be made.
 
 ### `pull`: update pipelines from Zenodo

@@ -26,6 +26,7 @@ from nipoppy_pipeline_tools.bundle import (
     resolve_reference,
 )
 from nipoppy_pipeline_tools.checks import CheckContext, run_tier
+from nipoppy_pipeline_tools.checks.publication import ZENODO_IDS_FILENAME
 from nipoppy_pipeline_tools.config import (
     CONFIG_DIRNAME,
     POLICY_FILENAME,
@@ -34,6 +35,7 @@ from nipoppy_pipeline_tools.config import (
     load_config,
 )
 from nipoppy_pipeline_tools.findings import TIER_ORDER, PipelineReport, Report, Tier
+from nipoppy_pipeline_tools.schemas.zenodo_ids import ZenodoIds
 from nipoppy_pipeline_tools.sync import (
     DEFAULT_MIRROR,
     Mirror,
@@ -441,6 +443,29 @@ def _publication_context(
     }
 
 
+def _zenodo_id_to_update(
+    zenodo_id: str | None, ids_path: Path, pipeline_path: str
+) -> str | None:
+    """Return the Zenodo id to publish a new version of, or None for a new record.
+
+    Without ``zenodo_id``, it is the pipeline's concept id in ``ids_path``, if
+    listed. Raises SetupError if ``zenodo_id`` is neither that concept id nor its
+    recorded record id.
+    """
+    found = ZenodoIds.read(ids_path).by_path(pipeline_path)
+    if found is None:
+        return zenodo_id
+    concept_id, entry = found
+    if zenodo_id is None:
+        return concept_id
+    if zenodo_id.removeprefix("zenodo.") not in (concept_id, entry.record_id):
+        raise SetupError(
+            f"--zenodo-id {zenodo_id} doesn't match {ids_path.name}, which has "
+            f"concept {concept_id} (record {entry.record_id}) for {pipeline_path}."
+        )
+    return zenodo_id
+
+
 def _add_end_to_end(report: Report, end_to_end: Report) -> None:
     """Copy the end-to-end result of ``end_to_end`` into ``report``.
 
@@ -488,8 +513,9 @@ def _blocking_lines(report: Report) -> list[str]:
 )
 @click.option(
     "--zenodo-id",
-    show_default="create a new record",
-    help="Zenodo record (or concept) id to publish a new version of.",
+    show_default="the pipeline's concept in zenodo_ids.json, else a new record",
+    help="Zenodo record (or concept) id to publish a new version of. It must match "
+    "the pipeline's entry in zenodo_ids.json, if there is one.",
 )
 @click.option(
     "--community",
@@ -569,6 +595,11 @@ def publish(
         all_bundles = discover_bundles(repo_root, config.setup.pipeline_globs)
         selected = Bundle.from_dir(bundle)
         bundle_paths = {selected.path: relative_path(selected.path, repo_root)}
+        zenodo_id = _zenodo_id_to_update(
+            zenodo_id,
+            zenodo_ids_path or repo_root / ZENODO_IDS_FILENAME,
+            bundle_paths[selected.path],
+        )
     except (ValueError, FileNotFoundError) as error:
         raise SetupError(str(error)) from None
 

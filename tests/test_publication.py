@@ -401,6 +401,35 @@ class TestPublish:
         assert result.exit_code == cli.EXIT_USAGE
         assert FakeUpload.calls == []
 
+    def test_uses_concept_from_zenodo_ids(self, publish, repo, monkeypatch):
+        write_ids(repo)
+        vcs(repo, "add", ".")
+        vcs(repo, "commit", "-m", "ids")
+        monkeypatch.setattr(pub, "ZenodoClient", lambda: FakeZenodo())
+        result = publish("--yes")
+        assert result.exit_code == 0, result.output
+        assert "new version of Zenodo record 1" in result.output
+        (call,) = FakeUpload.calls
+        assert call["record_id"] == "1"
+
+    @pytest.mark.parametrize("zenodo_id", ["1", "5", "zenodo.5"])
+    def test_zenodo_id_matches_zenodo_ids(self, publish, repo, monkeypatch, zenodo_id):
+        write_ids(repo)
+        vcs(repo, "add", ".")
+        vcs(repo, "commit", "-m", "ids")
+        monkeypatch.setattr(pub, "ZenodoClient", lambda: FakeZenodo())
+        result = publish("--yes", "--zenodo-id", zenodo_id)
+        assert result.exit_code == 0, result.output
+        (call,) = FakeUpload.calls
+        assert call["record_id"] == zenodo_id
+
+    def test_refuses_zenodo_id_not_in_zenodo_ids(self, publish, repo):
+        write_ids(repo)
+        result = publish("--yes", "--zenodo-id", "99")
+        assert result.exit_code == cli.EXIT_USAGE
+        assert "concept 1 (record 5)" in result.output
+        assert FakeUpload.calls == []
+
     def test_report_written(self, publish, tmp_path):
         path = tmp_path / "report.json"
         assert publish("--yes", "--report", str(path)).exit_code == 0
