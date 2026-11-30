@@ -111,7 +111,7 @@ class SyncResult:
         for title, items in sections:
             if items:
                 lines += [f"## {title}", "", *(f"- {item}" for item in items), ""]
-        lines.append(f"Up to date: {self.unchanged} bundle(s).")
+        lines.append(f"Up to date: {self.unchanged} pipeline(s).")
         return "\n".join(lines) + "\n"
 
 

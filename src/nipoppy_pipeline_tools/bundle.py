@@ -35,7 +35,7 @@ class Bundle:
         """
         path = Path(path)
         if not path.is_dir():
-            raise FileNotFoundError(f"Bundle directory not found: {path}")
+            raise FileNotFoundError(f"Pipeline directory not found: {path}")
         try:
             config = load_json(path / CONFIG_FILENAME, allow_json5=True)
         except (OSError, ValueError):
@@ -95,7 +95,7 @@ def bundle_files(path: str | Path) -> dict[str, str]:
     entries = sorted(Path(path).iterdir())
     subdirs = [p.name for p in entries if p.is_dir()]
     if subdirs:
-        raise ValueError(f"Bundle has subdirectories: {subdirs}")
+        raise ValueError(f"Pipeline directory has subdirectories: {subdirs}")
     return {p.name: hashlib.md5(p.read_bytes()).hexdigest() for p in entries}
 
 

@@ -175,7 +175,7 @@ def check_script_exists(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
             findings.append(
                 Finding(
                     "static/convention/script-exists",
-                    f"Script {script} isn't in this bundle or another bundle of "
+                    f"Script {script} isn't in this pipeline or another pipeline of "
                     f"the repo; it must be under {DPATH_PIPELINES}.",
                     file=name,
                     subject=script,

@@ -69,7 +69,7 @@ def check_runs(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     """Report a bundle that can't be installed, or each step that fails."""
     loaded = _load(bundle, ctx)
     if isinstance(loaded, MissingDependencyError):
-        raise SkipCheck(f"Can't install the bundle: {loaded}")
+        raise SkipCheck(f"Can't install the pipeline: {loaded}")
     if loaded.error is not None:
         return [
             Finding(
@@ -239,9 +239,9 @@ def simulation(bundle: Bundle, ctx: CheckContext) -> SimulationResult:
     """
     loaded = _load(bundle, ctx)
     if isinstance(loaded, MissingDependencyError):
-        raise SkipCheck(f"Can't install the bundle: {loaded}")
+        raise SkipCheck(f"Can't install the pipeline: {loaded}")
     if loaded.error is not None:
-        raise SkipCheck("The bundle couldn't be installed; see simulation/runs.")
+        raise SkipCheck("The pipeline couldn't be installed; see simulation/runs.")
     if loaded.steps and all(s.no_command for s in loaded.steps.values()):
         raise SkipTier(
             "No step has a descriptor or invocation file; nothing to simulate."

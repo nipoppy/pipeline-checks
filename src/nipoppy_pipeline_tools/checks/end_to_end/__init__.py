@@ -235,7 +235,7 @@ def _image_digest(bundle: Bundle, ctx: CheckContext) -> str:
     except SkipCheck as skip:
         raise SkipTier(skip.reason) from skip
     if not uri:
-        raise SkipTier("The bundle has no CONTAINER_INFO.URI.")
+        raise SkipTier("The pipeline has no CONTAINER_INFO.URI.")
     image = registry.parse_image(uri)
     if image is None or "[[" in uri:
         raise SkipTier(f"Can't resolve a digest for the image {uri}.")

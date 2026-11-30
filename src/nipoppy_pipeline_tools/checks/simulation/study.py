@@ -170,7 +170,7 @@ def simulate_bundle(
                 layout.fpath_config, sources, variables_for
             )
         except Exception as error:
-            result.error = f"Could not install the bundle: {describe(error)}"
+            result.error = f"Could not install the pipeline: {describe(error)}"
             return result
         try:
             steps, result.container_uri = _read_pipeline(

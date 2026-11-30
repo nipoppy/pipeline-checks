@@ -52,7 +52,7 @@ def check_unchanged_files(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         return [
             Finding(
                 "publication/unchanged-files",
-                "The validated report has no file checksums for the bundle.",
+                "The validated report has no file checksums for the pipeline.",
             )
         ]
     try:
@@ -90,15 +90,17 @@ def check_required_tiers(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
     for tier in ctx.config.policy.required_tiers:
         result = entry.tiers.get(tier.value)
         if result is None:
-            reason = "it didn't run"
-        elif result.status != TierStatus.PASSED:
-            reason = f"it is {result.status.value}"
+            outcome = "didn't run"
+        elif result.status == TierStatus.FAILED:
+            outcome = "failed"
+        elif result.status == TierStatus.SKIPPED:
+            outcome = "was skipped"
         else:
             continue
         findings.append(
             Finding(
                 "publication/required-tiers",
-                f"Required tier {tier.value} didn't pass: {reason}.",
+                f"Required tier {tier.value} {outcome}.",
                 subject=tier.value,
             )
         )
@@ -170,7 +172,7 @@ def check_clean_tree(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         findings.append(
             Finding(
                 check_id,
-                "The bundle has uncommitted changes:\n" + changes,
+                "The pipeline has uncommitted changes:\n" + changes,
             )
         )
     return findings

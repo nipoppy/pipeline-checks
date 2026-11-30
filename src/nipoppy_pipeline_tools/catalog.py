@@ -44,7 +44,7 @@ CHECK_CATALOG: dict[str, tuple[Tier, Severity, str]] = {
     "static/nipoppy/pipeline-layout": (
         STATIC,
         E,
-        "Referenced files in bundle, no subdirs",
+        "Referenced files in the pipeline directory, no subdirectories",
     ),
     # Conventions
     "static/convention/legacy-placeholders": (
