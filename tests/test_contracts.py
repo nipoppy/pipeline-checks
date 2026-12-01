@@ -8,7 +8,6 @@ import pytest
 from click.testing import CliRunner
 from pydantic import ValidationError
 
-from nipoppy_pipeline_tools import tiers
 from nipoppy_pipeline_tools.bundle import (
     Bundle,
     bundle_files,
@@ -39,14 +38,9 @@ from nipoppy_pipeline_tools.findings import (
 )
 from nipoppy_pipeline_tools.images import is_allowed, normalize_image
 from nipoppy_pipeline_tools.schemas import ZenodoIdEntry, ZenodoIds
-from nipoppy_pipeline_tools.tiers import (
-    TIER_MODULES,
-    CheckContext,
-    SkipTier,
-    apply_policy,
-    register_check,
-    run_tier,
-)
+from nipoppy_pipeline_tools.tiers import base, runner
+from nipoppy_pipeline_tools.tiers.base import CheckContext, SkipTier, register_check
+from nipoppy_pipeline_tools.tiers.runner import TIER_MODULES, apply_policy, run_tier
 
 EXAMPLES = Path(__file__).parents[1] / "examples" / ".nipoppy-pipeline-tools"
 
@@ -74,8 +68,8 @@ def bundle(tmp_path) -> Bundle:
 def registry(monkeypatch) -> dict:
     """Give each test an empty check registry that tier imports can't fill."""
     empty: dict = {}
-    monkeypatch.setattr(tiers, "REGISTRY", empty)
-    monkeypatch.setattr(tiers, "load_tier", lambda tier: None)
+    monkeypatch.setattr(base, "REGISTRY", empty)
+    monkeypatch.setattr(runner, "load_tier", lambda tier: None)
     return empty
 
 
@@ -322,7 +316,7 @@ class TestRunner:
         if not module.COMPLETE:
             pytest.skip(f"{tier.value} is not complete yet")
         expected = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == tier}
-        assert expected <= set(tiers.REGISTRY)
+        assert expected <= set(base.REGISTRY)
 
     def test_end_to_end_needs_every_safety_check(self, bundle, tmp_path, registry):
         ran = []
@@ -359,7 +353,7 @@ class TestRunner:
 
     def test_skip_check_keeps_other_checks(self, bundle, tmp_path, registry):
         def skips(bundle, ctx):
-            raise tiers.SkipCheck("no network")
+            raise base.SkipCheck("no network")
 
         register_check("simulation/image-digest")(skips)
         register_check("simulation/runs")(lambda b, c: [])

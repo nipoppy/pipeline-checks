@@ -19,7 +19,7 @@ from nipoppy.env import PipelineTypeEnum
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.config import EndToEndSetup
 from nipoppy_pipeline_tools.findings import Finding, StepRun, Tier
-from nipoppy_pipeline_tools.tiers import (
+from nipoppy_pipeline_tools.tiers.base import (
     CheckContext,
     SkipCheck,
     SkipTier,

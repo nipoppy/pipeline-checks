@@ -10,7 +10,7 @@ from nipoppy.env import PipelineTypeEnum
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
 from nipoppy_pipeline_tools.findings import Finding
-from nipoppy_pipeline_tools.tiers import CheckContext, register_check
+from nipoppy_pipeline_tools.tiers.base import CheckContext, register_check
 from nipoppy_pipeline_tools.tiers.static.bundle import (
     DPATH_PIPELINES,
     STEP_FILE_FIELDS,

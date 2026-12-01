@@ -11,8 +11,9 @@ from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
 from nipoppy_pipeline_tools.config import ChecksConfig, Setup
 from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
-from nipoppy_pipeline_tools.tiers import CheckContext, run_tier
 from nipoppy_pipeline_tools.tiers import simulation as sim
+from nipoppy_pipeline_tools.tiers.base import CheckContext
+from nipoppy_pipeline_tools.tiers.runner import run_tier
 from nipoppy_pipeline_tools.tiers.simulation import registry
 from nipoppy_pipeline_tools.tiers.simulation.diff import (
     diff_commands,

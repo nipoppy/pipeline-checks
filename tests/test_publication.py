@@ -20,8 +20,9 @@ from nipoppy_pipeline_tools.findings import (
     TierResult,
     TierStatus,
 )
-from nipoppy_pipeline_tools.tiers import REGISTRY, CheckContext, run_tier
 from nipoppy_pipeline_tools.tiers import publication as pub
+from nipoppy_pipeline_tools.tiers.base import REGISTRY, CheckContext
+from nipoppy_pipeline_tools.tiers.runner import run_tier
 
 BUNDLE_PATH = "pipelines/processing/tool-1.0.0"
 PUBLICATION_IDS = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == Tier.PUBLICATION}

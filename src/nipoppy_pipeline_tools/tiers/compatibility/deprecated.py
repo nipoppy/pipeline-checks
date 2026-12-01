@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
 from nipoppy_pipeline_tools.findings import Finding
-from nipoppy_pipeline_tools.tiers import CheckContext, register_check
+from nipoppy_pipeline_tools.tiers.base import CheckContext, register_check
 
 CHECK_ID = "compatibility/deprecated-fields"
 RULES_PATH = Path(__file__).with_name("deprecations.yml")

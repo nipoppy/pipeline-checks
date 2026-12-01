@@ -25,7 +25,7 @@ from nipoppy.utils.utils import apply_substitutions_to_json, load_json
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle, relative_path
 from nipoppy_pipeline_tools.findings import Finding
-from nipoppy_pipeline_tools.tiers import (
+from nipoppy_pipeline_tools.tiers.base import (
     CheckContext,
     SkipCheck,
     SkipTier,

@@ -8,12 +8,8 @@ import pytest
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.config import ChecksConfig, Exemption, Policy
 from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
-from nipoppy_pipeline_tools.tiers import (
-    CheckContext,
-    SkipCheck,
-    apply_policy,
-    run_tier,
-)
+from nipoppy_pipeline_tools.tiers.base import CheckContext, SkipCheck
+from nipoppy_pipeline_tools.tiers.runner import apply_policy, run_tier
 from nipoppy_pipeline_tools.tiers.static import checks_convention as static_convention
 from nipoppy_pipeline_tools.tiers.static import checks_nipoppy as static_nipoppy
 from nipoppy_pipeline_tools.tiers.static import checks_safety as static_safety

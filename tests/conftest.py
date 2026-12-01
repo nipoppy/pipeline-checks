@@ -4,7 +4,7 @@ import importlib
 
 import pytest
 
-from nipoppy_pipeline_tools.tiers import TIER_MODULES
+from nipoppy_pipeline_tools.tiers.runner import TIER_MODULES
 
 
 @pytest.fixture(scope="session", autouse=True)

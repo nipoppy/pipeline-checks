@@ -12,9 +12,10 @@ from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG, SAFETY_CHECK_IDS
 from nipoppy_pipeline_tools.config import ChecksConfig, Setup
 from nipoppy_pipeline_tools.findings import Tier, TierResult, TierStatus
-from nipoppy_pipeline_tools.tiers import CheckContext, run_tier
 from nipoppy_pipeline_tools.tiers import end_to_end as e2e
+from nipoppy_pipeline_tools.tiers.base import CheckContext
 from nipoppy_pipeline_tools.tiers.end_to_end import run as e2e_run
+from nipoppy_pipeline_tools.tiers.runner import run_tier
 
 DATA = Path(__file__).parent / "data" / "simulation"
 DIGEST = "docker.io/example/tool@sha256:" + "a" * 64
@@ -189,7 +190,7 @@ def run(tmp_path, repo, **options):
 
 
 def test_tier_is_complete():
-    from nipoppy_pipeline_tools.tiers import REGISTRY
+    from nipoppy_pipeline_tools.tiers.base import REGISTRY
 
     assert e2e.COMPLETE
     assert {i for i, s in REGISTRY.items() if s.tier == Tier.END_TO_END} == E2E_IDS
