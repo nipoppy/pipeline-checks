@@ -131,7 +131,7 @@ def check_latest_base(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
         return [
             Finding(
                 check_id,
-                f"Can't get the latest version of zenodo.{entry.record_id} "
+                f"Can't get the latest version of Zenodo record {entry.record_id} "
                 f"(concept {concept_id}): {error}",
                 subject=entry.record_id,
             )
