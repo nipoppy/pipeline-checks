@@ -15,12 +15,7 @@ import tempfile
 from collections import OrderedDict
 from pathlib import Path
 
-from nipoppy.config.pipeline import (
-    BIDSificationPipelineConfig,
-    ExtractionPipelineConfig,
-    ProcessingPipelineConfig,
-)
-from nipoppy.env import PipelineTypeEnum
+from nipoppy.pipeline_validation import PIPELINE_TYPE_TO_CLASS
 from nipoppy.utils.utils import apply_substitutions_to_json, load_json
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle, relative_path
@@ -51,11 +46,6 @@ CACHE_SIZE = 8
 # Most diff lines shown in the command-diff finding message.
 MAX_DIFF_LINES = 10
 
-PIPELINE_CONFIG_CLASSES = {
-    PipelineTypeEnum.BIDSIFICATION: BIDSificationPipelineConfig,
-    PipelineTypeEnum.PROCESSING: ProcessingPipelineConfig,
-    PipelineTypeEnum.EXTRACTION: ExtractionPipelineConfig,
-}
 _cache: OrderedDict[tuple, SimulationResult | MissingDependencyError] = OrderedDict()
 # Kept alive until exit, when they are removed.
 _temp_dirs: list[tempfile.TemporaryDirectory] = []
@@ -291,7 +281,7 @@ def _load(
 
 def container_uri(bundle: Bundle, ctx: CheckContext) -> str | None:
     """Return CONTAINER_INFO.URI with pipeline name, version and variables."""
-    config_class = PIPELINE_CONFIG_CLASSES.get(bundle.pipeline_type)
+    config_class = PIPELINE_TYPE_TO_CLASS.get(bundle.pipeline_type)
     try:
         data = load_json(bundle.path / CONFIG_FILENAME, allow_json5=True)
         variables = _variables(ctx, bundle.pipeline_name, bundle.pipeline_version)
