@@ -14,8 +14,10 @@ from nipoppy_pipeline_tools.config import ChecksConfig, Setup
 from nipoppy_pipeline_tools.findings import Tier, TierResult, TierStatus
 from nipoppy_pipeline_tools.tiers import end_to_end as e2e
 from nipoppy_pipeline_tools.tiers.base import CheckContext
+from nipoppy_pipeline_tools.tiers.end_to_end import checks as e2e_checks
 from nipoppy_pipeline_tools.tiers.end_to_end import run as e2e_run
 from nipoppy_pipeline_tools.tiers.runner import run_tier
+from nipoppy_pipeline_tools.tiers.simulation import registry
 
 DATA = Path(__file__).parent / "data" / "simulation"
 DIGEST = "docker.io/example/tool@sha256:" + "a" * 64
@@ -218,9 +220,9 @@ class TestSkips:
 
     def test_unresolvable_digest_skips(self, tmp_path, repo, fake_root, monkeypatch):
         def offline(image):
-            raise e2e.registry.RegistryUnavailableError("offline")
+            raise registry.RegistryUnavailableError("offline")
 
-        monkeypatch.setattr(e2e.registry, "resolve_digest", offline)
+        monkeypatch.setattr(registry, "resolve_digest", offline)
         bundle = make_bundle(repo)
         ctx = make_ctx(tmp_path, bundle)
         del ctx.prior_results[Tier.SIMULATION]
@@ -232,7 +234,7 @@ class TestSkips:
         self, tmp_path, repo, fake_root, monkeypatch
     ):
         monkeypatch.setattr(
-            e2e.registry, "resolve_digest", lambda image: "sha256:" + "b" * 64
+            registry, "resolve_digest", lambda image: "sha256:" + "b" * 64
         )
         bundle = make_bundle(repo)
         ctx = make_ctx(tmp_path, bundle)
@@ -348,7 +350,7 @@ class TestFailures:
 
     def test_timeout_kills_the_step(self, tmp_path, repo, fake_root, monkeypatch):
         monkeypatch.setenv("FAKE_SLEEP", "30")
-        monkeypatch.setattr(e2e, "_timeout_minutes", lambda bundle, ctx: 0.03)
+        monkeypatch.setattr(e2e_checks, "_timeout_minutes", lambda bundle, ctx: 0.03)
         monkeypatch.setattr(e2e_run, "TERMINATE_GRACE_SECONDS", 2)
         result = run(tmp_path, repo)
         [finding] = by_id(result, "end-to-end/run")
