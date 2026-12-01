@@ -1,4 +1,4 @@
-"""Bundle reading shared by the static checks."""
+"""Reading a pipeline's config and step files, shared by the static checks."""
 
 from __future__ import annotations
 

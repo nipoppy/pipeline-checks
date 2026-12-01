@@ -15,7 +15,7 @@ from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
 from nipoppy_pipeline_tools.findings import Finding
 from nipoppy_pipeline_tools.images import is_allowed, normalize_image
 from nipoppy_pipeline_tools.tiers.base import CheckContext, register_check
-from nipoppy_pipeline_tools.tiers.static.bundle import (
+from nipoppy_pipeline_tools.tiers.static.pipeline_files import (
     load_config,
     read_json_files,
     strings,

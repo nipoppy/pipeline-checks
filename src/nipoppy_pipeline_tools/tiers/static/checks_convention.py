@@ -11,7 +11,7 @@ from nipoppy.env import PipelineTypeEnum
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
 from nipoppy_pipeline_tools.findings import Finding
 from nipoppy_pipeline_tools.tiers.base import CheckContext, register_check
-from nipoppy_pipeline_tools.tiers.static.bundle import (
+from nipoppy_pipeline_tools.tiers.static.pipeline_files import (
     DPATH_PIPELINES,
     STEP_FILE_FIELDS,
     install_dir,
