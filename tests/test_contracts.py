@@ -466,20 +466,20 @@ class TestImages:
 class TestZenodoIds:
     def test_zenodo_ids_round_trip(self, tmp_path):
         ids = ZenodoIds(
-            records={
+            concepts={
                 "2": ZenodoIdEntry(path="pipelines/b", record_id="3"),
                 "1": ZenodoIdEntry(path="pipelines/a", record_id="1"),
             }
         )
         ids.write(tmp_path / "zenodo_ids.json")
         loaded = ZenodoIds.read(tmp_path / "zenodo_ids.json")
-        assert list(loaded.records) == ["1", "2"]
+        assert list(loaded.concepts) == ["1", "2"]
         assert loaded.by_path("pipelines/b")[0] == "2"
-        assert ZenodoIds.read(tmp_path / "missing.json").records == {}
+        assert ZenodoIds.read(tmp_path / "missing.json").concepts == {}
 
     def test_zenodo_ids_rejects_other_major_version(self, tmp_path):
         path = tmp_path / "zenodo_ids.json"
-        path.write_text('{"schema_version": "2.0", "records": {}}')
+        path.write_text('{"schema_version": "2.0", "concepts": {}}')
         with pytest.raises(ValueError):
             ZenodoIds.read(path)
 

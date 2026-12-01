@@ -99,7 +99,7 @@ def ids_json(record_id):
     return json.dumps(
         {
             "schema_version": "1.0",
-            "records": {"1": {"path": BUNDLE_PATH, "record_id": record_id}},
+            "concepts": {"1": {"path": BUNDLE_PATH, "record_id": record_id}},
         }
     )
 

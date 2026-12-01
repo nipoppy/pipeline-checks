@@ -4,7 +4,7 @@ It maps each Zenodo concept id to the bundle that is published there::
 
     {
       "schema_version": "1.0",
-      "records": {
+      "concepts": {
         "<concept id>": {
           "path": "pipelines/processing/fmriprep-24.1.1",
           "record_id": "<latest record id>"
@@ -44,7 +44,7 @@ class ZenodoIds(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     schema_version: str = ZENODO_IDS_SCHEMA_VERSION
-    records: dict[str, ZenodoIdEntry] = Field(default_factory=dict)
+    concepts: dict[str, ZenodoIdEntry] = Field(default_factory=dict)
 
     @classmethod
     def read(cls, path: str | Path) -> ZenodoIds:
@@ -63,12 +63,12 @@ class ZenodoIds(BaseModel):
     def write(self, path: str | Path) -> None:
         """Write to ``path`` with sorted keys, so diffs stay small."""
         data = self.model_dump()
-        data["records"] = dict(sorted(data["records"].items()))
+        data["concepts"] = dict(sorted(data["concepts"].items()))
         Path(path).write_text(json.dumps(data, indent=2) + "\n")
 
     def by_path(self, path: str) -> tuple[str, ZenodoIdEntry] | None:
         """Return the concept id and entry for bundle ``path``, if any."""
-        for concept_id, entry in self.records.items():
+        for concept_id, entry in self.concepts.items():
             if entry.path == path:
                 return concept_id, entry
         return None

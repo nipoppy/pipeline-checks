@@ -70,7 +70,7 @@ def _repo(tmp_path: Path, files: dict[str, str], ids: dict | None = None) -> Pat
         (bundle / name).write_text(text)
     if ids is not None:
         (repo / "zenodo_ids.json").write_text(
-            json.dumps({"schema_version": "1.0", "records": ids})
+            json.dumps({"schema_version": "1.0", "concepts": ids})
         )
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
@@ -122,7 +122,7 @@ class TestNewerVersion:
         names = sorted(p.name for p in (repo / PATH).iterdir())
         assert names == ["b.json", "config.json"]
         assert (repo / PATH / "b.json").read_text() == "two"
-        assert ZenodoIds.read(repo / "zenodo_ids.json").records["c1"].record_id == "11"
+        assert ZenodoIds.read(repo / "zenodo_ids.json").concepts["c1"].record_id == "11"
 
 
 class TestOtherPipeline:
@@ -188,14 +188,14 @@ class TestPublishedLocally:
         repo = _repo(tmp_path, V1)
         summary = _sync(repo, mirror)
         assert "concept c1" in summary
-        entry = ZenodoIds.read(repo / "zenodo_ids.json").records["c1"]
+        entry = ZenodoIds.read(repo / "zenodo_ids.json").concepts["c1"]
         assert (entry.path, entry.record_id) == (PATH, "10")
 
     def test_older_version_is_added_then_updated(self, tmp_path, newer_mirror):
         repo = _repo(tmp_path, V1)
         summary = _sync(repo, newer_mirror)
         assert "concept c1, record 10" in summary and "10 -> 11" in summary
-        assert ZenodoIds.read(repo / "zenodo_ids.json").records["c1"].record_id == "11"
+        assert ZenodoIds.read(repo / "zenodo_ids.json").concepts["c1"].record_id == "11"
         assert (repo / PATH / "b.json").read_text() == "two"
 
     def test_removed_older_version_not_matched(self, tmp_path, mirror):

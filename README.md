@@ -71,7 +71,7 @@ If a pipeline's record has been updated on Zenodo (e.g. by a community admin), i
 ```json
 {
   "schema_version": "1.0",
-  "records": {
+  "concepts": {
     "<concept id>": {"path": "pipelines/processing/mriqc-24.0.2", "record_id": "<record id>"}
   }
 }

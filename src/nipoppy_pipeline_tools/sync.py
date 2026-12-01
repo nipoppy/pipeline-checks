@@ -156,7 +156,7 @@ def pull_from_mirror(
         candidates = [
             entry
             for entry in index.concepts
-            if _pipeline(entry) == key and entry.concept_id not in ids.records
+            if _pipeline(entry) == key and entry.concept_id not in ids.concepts
         ]
         matches = []
         for entry in candidates:
@@ -165,7 +165,7 @@ def pull_from_mirror(
                 matches.append((entry.concept_id, record_id))
         if len(matches) == 1:
             concept_id, record_id = matches[0]
-            ids.records[concept_id] = ZenodoIdEntry(path=path, record_id=record_id)
+            ids.concepts[concept_id] = ZenodoIdEntry(path=path, record_id=record_id)
             result.added.append(f"`{path}`: concept {concept_id}, record {record_id}")
         elif matches:
             concepts = ", ".join(concept_id for concept_id, _ in matches)
@@ -179,7 +179,7 @@ def pull_from_mirror(
         else:
             result.unlinked.append(f"`{path}`: no Zenodo record of this pipeline")
 
-    for concept_id, recorded in sorted(ids.records.items()):
+    for concept_id, recorded in sorted(ids.concepts.items()):
         entry = by_concept.get(concept_id)
         bundle_dir = repo_root / recorded.path
         label = f"`{recorded.path}` (concept {concept_id})"
@@ -201,7 +201,7 @@ def pull_from_mirror(
             result.updated.append(
                 f"{label}: {recorded.record_id} -> {entry.latest_record_id}"
             )
-            ids.records[concept_id] = ZenodoIdEntry(
+            ids.concepts[concept_id] = ZenodoIdEntry(
                 path=recorded.path, record_id=entry.latest_record_id
             )
         elif recorded.record_id in entry.removed_record_ids:
