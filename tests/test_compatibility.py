@@ -13,7 +13,7 @@ from nipoppy_pipeline_tools.config import ChecksConfig
 from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
 from nipoppy_pipeline_tools.tiers import compatibility as compat
 from nipoppy_pipeline_tools.tiers.base import REGISTRY, CheckContext
-from nipoppy_pipeline_tools.tiers.compatibility import deprecated, nipoppy_warnings
+from nipoppy_pipeline_tools.tiers.compatibility import checks as compat_checks
 from nipoppy_pipeline_tools.tiers.runner import run_tier
 
 DATA = Path(__file__).parent / "data" / "simulation" / "tool-1.0.0"
@@ -62,20 +62,18 @@ class TestRegistration:
 
 class TestNipoppyWarnings:
     def test_clean_bundle(self, tmp_path, monkeypatch):
-        monkeypatch.setattr(
-            nipoppy_warnings, "check_pipeline_bundle", fake_validation()
-        )
+        monkeypatch.setattr(compat_checks, "check_pipeline_bundle", fake_validation())
         bundle = make_bundle(tmp_path)
-        assert nipoppy_warnings.check_nipoppy_warnings(bundle, make_ctx(tmp_path)) == []
+        assert compat_checks.check_nipoppy_warnings(bundle, make_ctx(tmp_path)) == []
 
     def test_warning_becomes_error_in_strict_pass(self, tmp_path, monkeypatch):
         monkeypatch.setattr(
-            nipoppy_warnings,
+            compat_checks,
             "check_pipeline_bundle",
             fake_validation(warning="SCHEMA_VERSION 1 is deprecated"),
         )
         bundle = make_bundle(tmp_path)
-        findings = nipoppy_warnings.check_nipoppy_warnings(bundle, make_ctx(tmp_path))
+        findings = compat_checks.check_nipoppy_warnings(bundle, make_ctx(tmp_path))
         messages = [f.message for f in findings]
         assert len(messages) == 1
         assert " error: SCHEMA_VERSION 1 is deprecated" in messages[0]
@@ -83,28 +81,28 @@ class TestNipoppyWarnings:
 
     def test_error_and_log_warning(self, tmp_path, monkeypatch):
         monkeypatch.setattr(
-            nipoppy_warnings,
+            compat_checks,
             "check_pipeline_bundle",
             fake_validation(error="bad descriptor", log="field X is deprecated"),
         )
         bundle = make_bundle(tmp_path)
-        findings = nipoppy_warnings.check_nipoppy_warnings(bundle, make_ctx(tmp_path))
+        findings = compat_checks.check_nipoppy_warnings(bundle, make_ctx(tmp_path))
         kinds = sorted(f.message.split(":")[0].split()[-1] for f in findings)
         assert kinds == ["error", "warning"]
 
     def test_bundle_path_is_shortened(self, tmp_path, monkeypatch):
         bundle = make_bundle(tmp_path)
         monkeypatch.setattr(
-            nipoppy_warnings,
+            compat_checks,
             "check_pipeline_bundle",
             fake_validation(error=f"{bundle.path.resolve()}/config.json is invalid"),
         )
-        findings = nipoppy_warnings.check_nipoppy_warnings(bundle, make_ctx(tmp_path))
+        findings = compat_checks.check_nipoppy_warnings(bundle, make_ctx(tmp_path))
         assert findings[0].message.endswith("error: config.json is invalid")
 
     def test_tier_is_report_only(self, tmp_path, monkeypatch):
         monkeypatch.setattr(
-            nipoppy_warnings, "check_pipeline_bundle", fake_validation(error="bad")
+            compat_checks, "check_pipeline_bundle", fake_validation(error="bad")
         )
         bundle = make_bundle(tmp_path)
         result = run_tier(Tier.COMPATIBILITY, bundle, make_ctx(tmp_path, bundle))
@@ -116,19 +114,21 @@ class TestNipoppyWarnings:
 
 class TestDeprecatedFields:
     def findings(self, tmp_path, monkeypatch, rules, **kwargs):
-        original = deprecated.load_rules
+        original = compat_checks.load_rules
         path = tmp_path / "rules.yml"
         path.write_text(json.dumps({"rules": rules}))
-        monkeypatch.setattr(deprecated, "load_rules", lambda: original(path))
+        monkeypatch.setattr(compat_checks, "load_rules", lambda: original(path))
         bundle = make_bundle(tmp_path, **kwargs)
-        monkeypatch.setattr(
-            nipoppy_warnings, "check_pipeline_bundle", fake_validation()
-        )
+        monkeypatch.setattr(compat_checks, "check_pipeline_bundle", fake_validation())
         result = run_tier(Tier.COMPATIBILITY, bundle, make_ctx(tmp_path, bundle))
-        return [f for f in result.findings if f.check_id == deprecated.CHECK_ID]
+        return [
+            f
+            for f in result.findings
+            if f.check_id == compat_checks.DEPRECATED_FIELDS_ID
+        ]
 
     def test_shipped_rules_are_valid(self):
-        deprecated.load_rules()
+        compat_checks.load_rules()
 
     def test_no_hit(self, tmp_path, monkeypatch):
         rule = dict(kind="config_field", name="GONE", removed_in="1.0", message="m")
@@ -159,4 +159,4 @@ class TestDeprecatedFields:
         path = tmp_path / "rules.yml"
         path.write_text("rules: [{kind: nope, name: x, removed_in: '1', message: m}]")
         with pytest.raises(ValueError):
-            deprecated.load_rules(path)
+            compat_checks.load_rules(path)
