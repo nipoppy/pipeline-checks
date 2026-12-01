@@ -207,10 +207,10 @@ class TestSimulationTier:
         assert "tool " in command
         assert "--participant-label 01" in command
         assert f"--license {LICENSE}" in command
-        assert command.startswith("singularity run")
+        assert command.startswith("apptainer run")
         assert "tool_1.0.0.sif" in command
         container = result.extras["container_command"]["default"]
-        assert container.startswith("singularity run") and command.startswith(container)
+        assert container.startswith("apptainer run") and command.startswith(container)
         assert result.extras["image_digest"] == f"docker.io/example/tool@{DIGEST}"
         assert [(i.repository, i.reference) for i in digests] == [
             ("example/tool", "1.0.0")

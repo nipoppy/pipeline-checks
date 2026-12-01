@@ -205,7 +205,8 @@ def _dependency_paths(
 
 
 def _create_study(study_root: Path):
-    workflow = InitWorkflow(dpath_root=study_root)
+    # Not the user's ~/.nipoppy config, so the rendered commands don't depend on it.
+    workflow = InitWorkflow(dpath_root=study_root, default_config=True)
     workflow.run()
     layout = workflow.study.layout
     Manifest().add_or_update_records(

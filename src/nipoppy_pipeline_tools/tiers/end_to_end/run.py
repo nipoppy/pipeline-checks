@@ -244,7 +244,10 @@ def create_study(
     elif study_root.exists():
         shutil.rmtree(study_root)
     with quiet_nipoppy():
-        init = InitWorkflow(dpath_root=study_root, bids_source=dataset_root)
+        # Not the runner user's ~/.nipoppy config, so runs don't depend on it.
+        init = InitWorkflow(
+            dpath_root=study_root, bids_source=dataset_root, default_config=True
+        )
         init.run()
         layout = init.study.layout
         PipelineInstallWorkflow(
