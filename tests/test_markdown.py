@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from nipoppy_pipeline_tools import checks
+from nipoppy_pipeline_tools import tiers
 from nipoppy_pipeline_tools.cli import main
 from nipoppy_pipeline_tools.findings import (
     Finding,
@@ -188,8 +188,8 @@ def git(repo: Path, *args: str) -> None:
 def no_checks(request, monkeypatch):
     """Run the CLI tests with an empty check registry; only the bundles matter."""
     if request.cls is not TestRenderMarkdown:
-        monkeypatch.setattr(checks, "REGISTRY", {})
-        monkeypatch.setattr(checks, "load_tier", lambda tier: None)
+        monkeypatch.setattr(tiers, "REGISTRY", {})
+        monkeypatch.setattr(tiers, "load_tier", lambda tier: None)
 
 
 @pytest.fixture

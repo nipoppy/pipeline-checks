@@ -4,7 +4,7 @@ Importing this package registers the checks of its modules. The tier is report
 only.
 """
 
-from nipoppy_pipeline_tools.checks.compatibility import (  # noqa: F401
+from nipoppy_pipeline_tools.tiers.compatibility import (  # noqa: F401
     deprecated,
     nipoppy_warnings,
 )

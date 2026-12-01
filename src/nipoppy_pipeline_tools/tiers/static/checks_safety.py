@@ -12,14 +12,14 @@ from pathlib import PurePosixPath
 from nipoppy.config.container import ContainerConfig
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
-from nipoppy_pipeline_tools.checks import CheckContext, register_check
-from nipoppy_pipeline_tools.checks.static.bundle import (
+from nipoppy_pipeline_tools.findings import Finding
+from nipoppy_pipeline_tools.images import is_allowed, normalize_image
+from nipoppy_pipeline_tools.tiers import CheckContext, register_check
+from nipoppy_pipeline_tools.tiers.static.bundle import (
     load_config,
     read_json_files,
     strings,
 )
-from nipoppy_pipeline_tools.findings import Finding
-from nipoppy_pipeline_tools.images import is_allowed, normalize_image
 
 # Command separators, pipes, redirections, command substitution and variable
 # expansion. Globs and braces are left out: values like "sub-{subject}/*" are

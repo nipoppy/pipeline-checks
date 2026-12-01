@@ -25,8 +25,6 @@ from nipoppy_pipeline_tools.bundle import (
     relative_path,
     resolve_reference,
 )
-from nipoppy_pipeline_tools.checks import CheckContext, run_tier
-from nipoppy_pipeline_tools.checks.publication import ZENODO_IDS_FILENAME
 from nipoppy_pipeline_tools.config import (
     CONFIG_DIRNAME,
     POLICY_FILENAME,
@@ -43,6 +41,8 @@ from nipoppy_pipeline_tools.sync import (
     published_records,
     pull_from_mirror,
 )
+from nipoppy_pipeline_tools.tiers import CheckContext, run_tier
+from nipoppy_pipeline_tools.tiers.publication import ZENODO_IDS_FILENAME
 from nipoppy_pipeline_tools.zenodo import ZenodoClient
 
 EXIT_OK, EXIT_BLOCKING, EXIT_USAGE = 0, 1, 2

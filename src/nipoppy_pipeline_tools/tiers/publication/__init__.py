@@ -14,13 +14,13 @@ import httpx
 from nipoppy.zenodo_api import ZenodoAPIError
 
 from nipoppy_pipeline_tools.bundle import Bundle, bundle_files, relative_path
-from nipoppy_pipeline_tools.checks import CheckContext, register_check
 from nipoppy_pipeline_tools.findings import (
     Finding,
     PipelineReport,
     TierStatus,
 )
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZenodoIds
+from nipoppy_pipeline_tools.tiers import CheckContext, register_check
 from nipoppy_pipeline_tools.zenodo import ZenodoClient
 
 # Set to True once every catalog id of this tier is registered.

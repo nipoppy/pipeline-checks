@@ -9,16 +9,16 @@ import pytest
 
 from nipoppy_pipeline_tools.bundle import Bundle
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
-from nipoppy_pipeline_tools.checks import CheckContext, run_tier
-from nipoppy_pipeline_tools.checks import simulation as sim
-from nipoppy_pipeline_tools.checks.simulation import registry
-from nipoppy_pipeline_tools.checks.simulation.diff import (
+from nipoppy_pipeline_tools.config import ChecksConfig, Setup
+from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
+from nipoppy_pipeline_tools.tiers import CheckContext, run_tier
+from nipoppy_pipeline_tools.tiers import simulation as sim
+from nipoppy_pipeline_tools.tiers.simulation import registry
+from nipoppy_pipeline_tools.tiers.simulation.diff import (
     diff_commands,
     normalize_command,
     parse_flags,
 )
-from nipoppy_pipeline_tools.config import ChecksConfig, Setup
-from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
 
 DATA = Path(__file__).parent / "data" / "simulation"
 

@@ -130,7 +130,7 @@ def register_check(check_id: str) -> Callable[[CheckFunction], CheckFunction]:
 
 def load_tier(tier: Tier) -> None:
     """Import the module of ``tier`` so that its checks are registered."""
-    importlib.import_module(f"nipoppy_pipeline_tools.checks.{TIER_MODULES[tier]}")
+    importlib.import_module(f"nipoppy_pipeline_tools.tiers.{TIER_MODULES[tier]}")
 
 
 def apply_policy(findings: list[Finding], bundle: Bundle, ctx: CheckContext) -> None:

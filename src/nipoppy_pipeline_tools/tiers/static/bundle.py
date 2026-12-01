@@ -13,7 +13,7 @@ from nipoppy.pipeline_validation import PIPELINE_TYPE_TO_CLASS
 from nipoppy.utils.utils import get_pipeline_tag, load_json
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
-from nipoppy_pipeline_tools.checks import SkipCheck
+from nipoppy_pipeline_tools.tiers import SkipCheck
 
 # Placeholder for the study's pipeline store, which holds installed bundles at
 # <type>/<name>-<version>.

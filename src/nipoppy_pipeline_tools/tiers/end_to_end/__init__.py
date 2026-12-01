@@ -17,16 +17,16 @@ from pathlib import Path
 from nipoppy.env import PipelineTypeEnum
 
 from nipoppy_pipeline_tools.bundle import Bundle
-from nipoppy_pipeline_tools.checks import (
+from nipoppy_pipeline_tools.config import EndToEndSetup
+from nipoppy_pipeline_tools.findings import Finding, StepRun, Tier
+from nipoppy_pipeline_tools.tiers import (
     CheckContext,
     SkipCheck,
     SkipTier,
     register_check,
 )
-from nipoppy_pipeline_tools.checks.end_to_end import run
-from nipoppy_pipeline_tools.checks.simulation import container_uri, registry
-from nipoppy_pipeline_tools.config import EndToEndSetup
-from nipoppy_pipeline_tools.findings import Finding, StepRun, Tier
+from nipoppy_pipeline_tools.tiers.end_to_end import run
+from nipoppy_pipeline_tools.tiers.simulation import container_uri, registry
 
 # Set to True once every catalog id of this tier is registered.
 COMPLETE = True

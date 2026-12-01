@@ -6,17 +6,17 @@ from pathlib import Path
 import pytest
 
 from nipoppy_pipeline_tools.bundle import Bundle
-from nipoppy_pipeline_tools.checks import (
+from nipoppy_pipeline_tools.config import ChecksConfig, Exemption, Policy
+from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
+from nipoppy_pipeline_tools.tiers import (
     CheckContext,
     SkipCheck,
     apply_policy,
     run_tier,
 )
-from nipoppy_pipeline_tools.checks.static import convention as static_convention
-from nipoppy_pipeline_tools.checks.static import nipoppy as static_nipoppy
-from nipoppy_pipeline_tools.checks.static import safety as static_safety
-from nipoppy_pipeline_tools.config import ChecksConfig, Exemption, Policy
-from nipoppy_pipeline_tools.findings import Severity, Tier, TierStatus
+from nipoppy_pipeline_tools.tiers.static import checks_convention as static_convention
+from nipoppy_pipeline_tools.tiers.static import checks_nipoppy as static_nipoppy
+from nipoppy_pipeline_tools.tiers.static import checks_safety as static_safety
 
 ALLOWLIST = ["docker.io/nipreps/"]
 

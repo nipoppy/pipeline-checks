@@ -8,7 +8,7 @@ import pytest
 from click.testing import CliRunner
 from pydantic import ValidationError
 
-from nipoppy_pipeline_tools import checks
+from nipoppy_pipeline_tools import tiers
 from nipoppy_pipeline_tools.bundle import (
     Bundle,
     bundle_files,
@@ -19,14 +19,6 @@ from nipoppy_pipeline_tools.catalog import (
     CHECK_CATALOG,
     OVERRIDABLE_CHECK_IDS,
     SAFETY_CHECK_IDS,
-)
-from nipoppy_pipeline_tools.checks import (
-    TIER_MODULES,
-    CheckContext,
-    SkipTier,
-    apply_policy,
-    register_check,
-    run_tier,
 )
 from nipoppy_pipeline_tools.cli import main
 from nipoppy_pipeline_tools.config import (
@@ -47,6 +39,14 @@ from nipoppy_pipeline_tools.findings import (
 )
 from nipoppy_pipeline_tools.images import is_allowed, normalize_image
 from nipoppy_pipeline_tools.schemas import ZenodoIdEntry, ZenodoIds
+from nipoppy_pipeline_tools.tiers import (
+    TIER_MODULES,
+    CheckContext,
+    SkipTier,
+    apply_policy,
+    register_check,
+    run_tier,
+)
 
 EXAMPLES = Path(__file__).parents[1] / "examples" / ".nipoppy-pipeline-tools"
 
@@ -74,8 +74,8 @@ def bundle(tmp_path) -> Bundle:
 def registry(monkeypatch) -> dict:
     """Give each test an empty check registry that tier imports can't fill."""
     empty: dict = {}
-    monkeypatch.setattr(checks, "REGISTRY", empty)
-    monkeypatch.setattr(checks, "load_tier", lambda tier: None)
+    monkeypatch.setattr(tiers, "REGISTRY", empty)
+    monkeypatch.setattr(tiers, "load_tier", lambda tier: None)
     return empty
 
 
@@ -317,12 +317,12 @@ class TestRunner:
     @pytest.mark.parametrize("tier", list(TIER_MODULES))
     def test_complete_tiers_register_every_catalog_id(self, tier):
         module = importlib.import_module(
-            f"nipoppy_pipeline_tools.checks.{TIER_MODULES[tier]}"
+            f"nipoppy_pipeline_tools.tiers.{TIER_MODULES[tier]}"
         )
         if not module.COMPLETE:
             pytest.skip(f"{tier.value} is not complete yet")
         expected = {i for i, (t, _, _) in CHECK_CATALOG.items() if t == tier}
-        assert expected <= set(checks.REGISTRY)
+        assert expected <= set(tiers.REGISTRY)
 
     def test_end_to_end_needs_every_safety_check(self, bundle, tmp_path, registry):
         ran = []
@@ -359,7 +359,7 @@ class TestRunner:
 
     def test_skip_check_keeps_other_checks(self, bundle, tmp_path, registry):
         def skips(bundle, ctx):
-            raise checks.SkipCheck("no network")
+            raise tiers.SkipCheck("no network")
 
         register_check("simulation/image-digest")(skips)
         register_check("simulation/runs")(lambda b, c: [])

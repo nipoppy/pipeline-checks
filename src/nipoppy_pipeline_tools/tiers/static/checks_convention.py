@@ -9,8 +9,9 @@ from nipoppy.config.pipeline_step import AnalysisLevelType
 from nipoppy.env import PipelineTypeEnum
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
-from nipoppy_pipeline_tools.checks import CheckContext, register_check
-from nipoppy_pipeline_tools.checks.static.bundle import (
+from nipoppy_pipeline_tools.findings import Finding
+from nipoppy_pipeline_tools.tiers import CheckContext, register_check
+from nipoppy_pipeline_tools.tiers.static.bundle import (
     DPATH_PIPELINES,
     STEP_FILE_FIELDS,
     install_dir,
@@ -19,7 +20,6 @@ from nipoppy_pipeline_tools.checks.static.bundle import (
     step_files,
     store_path,
 )
-from nipoppy_pipeline_tools.findings import Finding
 
 LEGACY_PLACEHOLDERS = ("[[NIPOPPY_CONTAINER_COMMAND]]", "[[NIPOPPY_FPATH_CONTAINER]]")
 # Script pipelines run an interpreter on the bundle's script, e.g.

@@ -30,13 +30,13 @@ from nipoppy.workflows.pipeline_store.install import PipelineInstallWorkflow
 from nipoppy.workflows.processing_runner import ProcessingRunner
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
-from nipoppy_pipeline_tools.checks.simulation.study import (
+from nipoppy_pipeline_tools.config import EndToEndSetup
+from nipoppy_pipeline_tools.tiers.simulation.study import (
     describe,
     executable,
     quiet_nipoppy,
     set_variables,
 )
-from nipoppy_pipeline_tools.config import EndToEndSetup
 
 CACHE_FETCH_ENV = "PIPELINE_TOOLS_CACHE_FETCH"
 END_TO_END_DIRNAME = "end_to_end"

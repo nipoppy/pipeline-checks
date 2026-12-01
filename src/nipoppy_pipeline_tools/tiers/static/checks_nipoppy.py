@@ -16,8 +16,8 @@ from nipoppy import pipeline_validation
 from nipoppy.pipeline_validation import check_pipeline_bundle
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
-from nipoppy_pipeline_tools.checks import CheckContext, SkipCheck, register_check
 from nipoppy_pipeline_tools.findings import Finding
+from nipoppy_pipeline_tools.tiers import CheckContext, SkipCheck, register_check
 
 CONFIG, DESCRIPTOR, INVOCATION, STEP_FILES, LAYOUT = (
     "static/nipoppy/config",

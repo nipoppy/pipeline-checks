@@ -24,24 +24,24 @@ from nipoppy.env import PipelineTypeEnum
 from nipoppy.utils.utils import apply_substitutions_to_json, load_json
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle, relative_path
-from nipoppy_pipeline_tools.checks import (
+from nipoppy_pipeline_tools.findings import Finding
+from nipoppy_pipeline_tools.tiers import (
     CheckContext,
     SkipCheck,
     SkipTier,
     register_check,
 )
-from nipoppy_pipeline_tools.checks.simulation import registry
-from nipoppy_pipeline_tools.checks.simulation.diff import (
+from nipoppy_pipeline_tools.tiers.simulation import registry
+from nipoppy_pipeline_tools.tiers.simulation.diff import (
     diff_commands,
     normalize_command,
 )
-from nipoppy_pipeline_tools.checks.simulation.study import (
+from nipoppy_pipeline_tools.tiers.simulation.study import (
     MissingDependencyError,
     SimulationResult,
     StepResult,
     simulate_bundle,
 )
-from nipoppy_pipeline_tools.findings import Finding
 
 # Set to True once every catalog id of this tier is registered.
 COMPLETE = True

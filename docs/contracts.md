@@ -7,7 +7,7 @@ These are the interfaces and file formats the package is built on. Change them h
 | Tiers, findings, tier results, JSON report, tier output keys | `src/nipoppy_pipeline_tools/findings.py` | every tier, the publication gate, CI summaries |
 | Check IDs, tiers, default severities, policy sets | `src/nipoppy_pipeline_tools/catalog.py` | all checks, reviewers |
 | `.nipoppy-pipeline-tools/policy.yml` and `setup.yml` | `src/nipoppy_pipeline_tools/config.py`, `examples/.nipoppy-pipeline-tools/` | every repo |
-| Check registry, policy, tier runner | `src/nipoppy_pipeline_tools/checks/__init__.py` | all checks |
+| Check registry, policy, tier runner | `src/nipoppy_pipeline_tools/tiers/__init__.py` | all checks |
 | Image normalization and allowlist matching | `src/nipoppy_pipeline_tools/images.py` | `static/safety/image-registry`, `simulation/image-digest` |
 | Pipeline discovery, paths, hash, reference resolution | `src/nipoppy_pipeline_tools/bundle.py` | CLI, gates, sync |
 | Mirror layout (`zenodo-record.json` next to an untouched `files/`), `index.json` | `src/nipoppy_pipeline_tools/schemas/mirror.py` | mirror, sync |
@@ -213,7 +213,7 @@ The tier fetches the image (`image docker://<repo>@sha256:<digest>`) and the dat
 
 ## Package layout
 
-Each tier is a subpackage of `checks/`; its `__init__.py` registers the tier's checks (by importing the package's other modules) and sets `COMPLETE`.
+Each tier is a subpackage of `tiers/`; its `__init__.py` registers the tier's checks (by importing the package's other modules) and sets `COMPLETE`.
 
 All five tiers, `Report.to_markdown` and the `publish` command are implemented.
 
@@ -222,4 +222,4 @@ All five tiers, `Report.to_markdown` and the `publish` command are implemented.
 Report only: findings are INFO and the tier never changes the exit code.
 
 - `compatibility/nipoppy-warnings` runs the installed Nipoppy's pipeline validation in-process: a strict pass with Python warnings turned into errors (during validation only, not while importing packages), plus a non-strict pass that collects Python and log warnings. Every error and warning is reported, prefixed with the Nipoppy version. With the released Nipoppy it shows current deprecations; to check against an upcoming Nipoppy, run the tier in an environment where that Nipoppy is installed. `validate.yml` does this as a separate, report-only job (see GitHub integration).
-- `compatibility/deprecated-fields` reads `deprecations.yml` in `checks/compatibility/`: a list of rules `{kind: config_field | file | schema_version, name, removed_in, message}`. `config_field` matches a key of `config.json` (top level or in a step), `file` a file name in the pipeline, `schema_version` the `SCHEMA_VERSION` value. One finding per hit; the subject is `name`. The file has no rules yet: Nipoppy's only deprecated fields (`DATASET_NAME`, `VISIT_IDS`, `SESSION_IDS`) are in the study config, not in pipelines.
+- `compatibility/deprecated-fields` reads `deprecations.yml` in `tiers/compatibility/`: a list of rules `{kind: config_field | file | schema_version, name, removed_in, message}`. `config_field` matches a key of `config.json` (top level or in a step), `file` a file name in the pipeline, `schema_version` the `SCHEMA_VERSION` value. One finding per hit; the subject is `name`. The file has no rules yet: Nipoppy's only deprecated fields (`DATASET_NAME`, `VISIT_IDS`, `SESSION_IDS`) are in the study config, not in pipelines.

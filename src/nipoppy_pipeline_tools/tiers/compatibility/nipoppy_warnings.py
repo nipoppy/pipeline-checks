@@ -15,8 +15,8 @@ from importlib.metadata import version
 from nipoppy.pipeline_validation import check_pipeline_bundle
 
 from nipoppy_pipeline_tools.bundle import Bundle
-from nipoppy_pipeline_tools.checks import CheckContext, register_check
 from nipoppy_pipeline_tools.findings import Finding
+from nipoppy_pipeline_tools.tiers import CheckContext, register_check
 
 CHECK_ID = "compatibility/nipoppy-warnings"
 
