@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nipoppy_pipeline_tools.schemas.versioning import require_major_version
 
+ZENODO_IDS_FILENAME = "zenodo_ids.json"
 ZENODO_IDS_SCHEMA_VERSION = "1.0"
 
 

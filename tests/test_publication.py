@@ -22,6 +22,7 @@ from nipoppy_pipeline_tools.findings import (
 )
 from nipoppy_pipeline_tools.tiers import publication as pub
 from nipoppy_pipeline_tools.tiers.base import REGISTRY, CheckContext
+from nipoppy_pipeline_tools.tiers.publication import checks as pub_checks
 from nipoppy_pipeline_tools.tiers.runner import run_tier
 
 BUNDLE_PATH = "pipelines/processing/tool-1.0.0"
@@ -404,7 +405,7 @@ class TestPublish:
         vcs(repo, "add", ".")
         vcs(repo, "commit", "-m", "ids")
         monkeypatch.setattr(
-            pub, "ZenodoClient", lambda: FakeZenodo(error=ZenodoAPIError("down"))
+            pub_checks, "ZenodoClient", lambda: FakeZenodo(error=ZenodoAPIError("down"))
         )
         result = publish("--yes")
         assert result.exit_code == cli.EXIT_BLOCKING
@@ -440,7 +441,7 @@ class TestPublish:
         write_ids(repo)
         vcs(repo, "add", ".")
         vcs(repo, "commit", "-m", "ids")
-        monkeypatch.setattr(pub, "ZenodoClient", lambda: FakeZenodo())
+        monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
         result = publish("--yes")
         assert result.exit_code == 0, result.output
         assert "new version of Zenodo record 1" in result.output
@@ -452,7 +453,7 @@ class TestPublish:
         write_ids(repo)
         vcs(repo, "add", ".")
         vcs(repo, "commit", "-m", "ids")
-        monkeypatch.setattr(pub, "ZenodoClient", lambda: FakeZenodo())
+        monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
         result = publish("--yes", "--zenodo-id", zenodo_id)
         assert result.exit_code == 0, result.output
         (call,) = FakeUpload.calls

@@ -33,7 +33,7 @@ from nipoppy_pipeline_tools.config import (
     load_config,
 )
 from nipoppy_pipeline_tools.findings import TIER_ORDER, PipelineReport, Report, Tier
-from nipoppy_pipeline_tools.schemas.zenodo_ids import ZenodoIds
+from nipoppy_pipeline_tools.schemas.zenodo_ids import ZENODO_IDS_FILENAME, ZenodoIds
 from nipoppy_pipeline_tools.sync import (
     DEFAULT_MIRROR,
     Mirror,
@@ -42,7 +42,6 @@ from nipoppy_pipeline_tools.sync import (
     pull_from_mirror,
 )
 from nipoppy_pipeline_tools.tiers.base import CheckContext
-from nipoppy_pipeline_tools.tiers.publication import ZENODO_IDS_FILENAME
 from nipoppy_pipeline_tools.tiers.runner import run_tier
 from nipoppy_pipeline_tools.zenodo import ZenodoClient
 
