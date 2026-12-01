@@ -25,6 +25,8 @@ LEGACY_PLACEHOLDERS = ("[[NIPOPPY_CONTAINER_COMMAND]]", "[[NIPOPPY_FPATH_CONTAIN
 # Script pipelines run an interpreter on the bundle's script, e.g.
 # "python [SCRIPT_PATH]" or "fspython [SCRIPT_PATH]".
 SCRIPT_COMMAND = re.compile(r"\S*python[0-9.]*\s+\[SCRIPT_PATH\]")
+# A path in the pipeline store, up to the next space or quote.
+STORE_PATH = re.compile(re.escape(DPATH_PIPELINES) + r"[^\s\"']*")
 # Files a bundle may have without config.json referring to them.
 DOCUMENTATION_FILES = frozenset({"zenodo.json", "README.md", "CHANGELOG.md"})
 
@@ -212,7 +214,7 @@ def check_unreferenced_files(bundle: Bundle, ctx: CheckContext) -> list[Finding]
                 continue
     own_dir = install_dir(config)
     for text in texts:
-        for value in re.findall(r"\[\[NIPOPPY_DPATH_PIPELINES\]\][^\s\"']*", text):
+        for value in STORE_PATH.findall(text):
             path = store_path(value, config)
             if path is not None and "/".join(path.parts[:2]) == own_dir:
                 referenced.add("/".join(path.parts[2:]))
