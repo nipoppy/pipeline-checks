@@ -198,11 +198,23 @@ class PipelineSetup(_Model):
         "previous version of the same pipeline in the repo.",
     )
     e2e: EndToEndSetup | None = None
+    communities: list[str] = Field(
+        default_factory=list,
+        description="Ids of Zenodo communities that publish asks to include a new "
+        "record of this pipeline in, besides the repo-wide communities.",
+    )
 
     @field_validator("reference")
     @classmethod
     def _relative_reference(cls, value: str | None) -> str | None:
         return None if value is None else _repo_relative(value)
+
+    @field_validator("communities")
+    @classmethod
+    def _community_ids(cls, value: list[str]) -> list[str]:
+        for community_id in value:
+            check_community_id(community_id)
+        return value
 
 
 class PipelineEntry(PipelineSetup):
@@ -245,7 +257,8 @@ class Setup(_Model):
     communities: list[str] = Field(
         default_factory=list,
         description="Ids of the Zenodo communities that publish asks to include "
-        "each new record in. New versions stay in their record's communities.",
+        "every new record in; a pipeline's own communities are added. New versions "
+        "stay in their record's communities.",
     )
     pipelines: dict[str, PipelineEntry] = Field(default_factory=dict)
 
@@ -268,8 +281,17 @@ class Setup(_Model):
         if version in entry.versions:
             return entry.versions[version]
         return PipelineSetup(
-            variables=entry.variables, reference=entry.reference, e2e=entry.e2e
+            variables=entry.variables,
+            reference=entry.reference,
+            e2e=entry.e2e,
+            communities=entry.communities,
         )
+
+    def communities_for(self, name: str, version: str) -> list[str]:
+        """Return the repo-wide communities, then those of pipeline ``name``."""
+        settings = self.for_pipeline(name, version)
+        own = settings.communities if settings else []
+        return list(dict.fromkeys(self.communities + own))
 
     def unmatched_entries(self, pipelines: set[tuple[str, str]]) -> list[str]:
         """Return entries that match none of the ``(name, version)`` pairs."""

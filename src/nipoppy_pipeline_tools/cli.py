@@ -770,13 +770,17 @@ class _Publisher:
         )
         if not result.succeeded:
             return _Outcome.UPLOAD_FAILED
-        if zenodo_id is None and self.config.setup.communities:
-            return self._request_inclusion(result.record_id)
+        communities = self.config.setup.communities_for(
+            bundle.pipeline_name, bundle.pipeline_version
+        )
+        if zenodo_id is None and communities:
+            return self._request_inclusion(result.record_id, communities)
         return _Outcome.UPLOADED
 
-    def _request_inclusion(self, record_id: str | None) -> _Outcome:
-        """Ask the communities in setup.yml to include the new record."""
-        communities = self.config.setup.communities
+    def _request_inclusion(
+        self, record_id: str | None, communities: list[str]
+    ) -> _Outcome:
+        """Ask ``communities`` to include the new record."""
         if record_id is None:
             click.echo(
                 "Couldn't read the new record's id from Nipoppy's output; request "
@@ -963,7 +967,7 @@ def pull_command(
 
 
 @main.command("request-inclusion")
-@click.argument("record_id")
+@click.argument("target", metavar="PIPELINE|RECORD_ID")
 @click.option(
     "--zenodo-token-file",
     type=click.Path(dir_okay=False, exists=True, path_type=Path),
@@ -982,7 +986,7 @@ def pull_command(
     "--repo-root",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     default=".",
-    help="Repo root, for setup.yml.",
+    help="Repo root, for setup.yml and zenodo_ids.json.",
 )
 @click.option(
     "--config-dir",
@@ -990,17 +994,27 @@ def pull_command(
     show_default=f"<repo root>/{CONFIG_DIRNAME}",
     help="Directory with setup.yml.",
 )
+@click.option(
+    "--zenodo-ids",
+    "zenodo_ids_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    show_default="<repo root>/zenodo_ids.json",
+    help="File that maps pipeline directories to their Zenodo records.",
+)
 def request_inclusion_command(
-    record_id: str,
+    target: str,
     zenodo_token_file: Path,
     community_ids: tuple[str, ...],
     repo_root: Path,
     config_dir: Path | None,
+    zenodo_ids_path: Path | None,
 ) -> None:
-    """Ask Zenodo communities to include record RECORD_ID.
+    """Ask Zenodo communities to include a published record.
 
-    For records published without publish's inclusion requests, e.g. before
-    the community was added to setup.yml. A community that already includes
+    PIPELINE is a pipeline directory with an entry in zenodo_ids.json; its
+    record and communities in setup.yml are used. RECORD_ID is any Zenodo
+    record id, asked with the repo-wide communities in setup.yml. --community
+    replaces the communities from setup.yml. A community that already includes
     the record, or already has a request for it, is skipped.
 
     \b
@@ -1008,18 +1022,33 @@ def request_inclusion_command(
       0  requested
       2  invalid input, or a request failed
     """
-    if not record_id.isdigit():
-        raise SetupError(f"Invalid Zenodo record id: {record_id}")
-    if not community_ids:
+    try:
+        config = load_config(config_dir or repo_root / CONFIG_DIRNAME)
+    except (ValueError, FileNotFoundError) as error:
+        raise SetupError(str(error)) from None
+    if target.isdigit():
+        record_id = target
+        communities = config.setup.communities
+    else:
         try:
-            config = load_config(config_dir or repo_root / CONFIG_DIRNAME)
+            bundle = Bundle.from_dir(target)
+            path = relative_path(bundle.path, repo_root)
+            found = ZenodoIds.read(
+                zenodo_ids_path or repo_root / ZENODO_IDS_FILENAME
+            ).by_path(path)
         except (ValueError, FileNotFoundError) as error:
             raise SetupError(str(error)) from None
-        community_ids = tuple(config.setup.communities)
-        if not community_ids:
-            raise SetupError("Give --community, or list communities in setup.yml.")
+        if found is None:
+            raise SetupError(f"{path} has no entry in zenodo_ids.json.")
+        record_id = found[1].record_id
+        communities = config.setup.communities_for(
+            bundle.pipeline_name, bundle.pipeline_version
+        )
+    communities = list(community_ids) or communities
+    if not communities:
+        raise SetupError("Give --community, or list communities in setup.yml.")
     try:
-        request_inclusion(record_id, list(community_ids), zenodo_token_file)
+        request_inclusion(record_id, communities, zenodo_token_file)
     except ValueError as error:
         raise SetupError(str(error)) from None
     except (ZenodoAPIError, httpx.HTTPError) as error:

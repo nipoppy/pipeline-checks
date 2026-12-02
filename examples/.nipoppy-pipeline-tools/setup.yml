@@ -1,10 +1,11 @@
 # Inputs for running the checks.
 pipeline_globs:
   - pipelines/*/*
-# Zenodo communities that publish asks to include each new record in, by id:
-# the "id" in https://zenodo.org/api/communities/<name>.
+# Zenodo communities that publish asks to include every new record in, by id:
+# the "id" in https://zenodo.org/api/communities/<name>. A pipeline can list
+# more under its own entry (see mriqc below).
 # communities:
-#   - 3f8c1e2a-1b2c-4d5e-8f90-a1b2c3d4e5f6
+#   - <your community's id>
 e2e_defaults:
   timeout_minutes: 720
 pipelines:
@@ -30,5 +31,8 @@ pipelines:
         variables:
           FREESURFER_LICENSE_FILE: /opt/pipeline-tools/licenses/freesurfer.txt
   mriqc:
+    # New records of MRIQC are also offered to the Nipoppy community.
+    communities:
+      - 1c136bd0-655e-495f-8460-884751d4fdf4
     variables:
       TEMPLATEFLOW_HOME: /opt/pipeline-tools/templateflow

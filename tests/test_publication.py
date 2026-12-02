@@ -652,6 +652,17 @@ class TestCommunities:
         assert inclusions == [("77", [COMMUNITY])]
         assert "Requested inclusion of Zenodo record 77 in 1 community" in result.output
 
+    def test_pipeline_communities_are_added(self, publish, inclusions, repo):
+        nipoppy = "1c136bd0-655e-495f-8460-884751d4fdf4"
+        (repo / ".nipoppy-pipeline-tools" / "setup.yml").write_text(
+            f"communities: ['{COMMUNITY}']\n"
+            f"pipelines:\n  tool:\n    communities: ['{nipoppy}', '{COMMUNITY}']\n"
+            "  other:\n    communities: ['00000000-0000-4000-8000-000000000000']\n"
+        )
+        vcs(repo, "commit", "-am", "communities")
+        assert publish("--yes").exit_code == 0
+        assert inclusions == [("77", [COMMUNITY, nipoppy])]
+
     def test_new_version_isnt_requested(self, publish, inclusions):
         assert publish("--yes", "--zenodo-id", "8").exit_code == 0
         assert inclusions == []
@@ -713,6 +724,17 @@ class TestRequestInclusionCommand:
         result = run("12")
         assert result.exit_code == 0, result.output
         assert inclusions == [("12", [COMMUNITY])]
+
+    def test_pipeline(self, run, inclusions, repo):
+        write_ids(repo, record_id="5")
+        result = run(str(repo / BUNDLE_PATH))
+        assert result.exit_code == 0, result.output
+        assert inclusions == [("5", [COMMUNITY])]
+
+    def test_pipeline_without_record(self, run, inclusions, repo):
+        result = run(str(repo / BUNDLE_PATH))
+        assert result.exit_code == cli.EXIT_USAGE
+        assert "no entry in zenodo_ids.json" in result.output
 
     def test_community_option(self, run):
         other = "00000000-0000-4000-8000-000000000000"
