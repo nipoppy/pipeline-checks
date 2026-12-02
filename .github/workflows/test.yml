@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 11 * * 1"  # Mondays at 11:00 UTC
   workflow_dispatch:
 
 # Cancel the previous run when a new one starts on the same ref.
@@ -36,6 +38,31 @@ jobs:
 
       - name: Install package
         run: uv sync --locked --no-dev --group test
+
+      - name: Run tests
+        run: python -m pytest
+
+  # Catches changes to Nipoppy's Python API before they reach a release.
+  test-nipoppy-main:
+    name: Nipoppy main
+    runs-on: ubuntu-latest
+    if: github.repository == 'nipoppy/pipeline-tools'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2  # v10.3.3
+        with:
+          python-version: "3.15"
+          activate-environment: true
+          enable-cache: false
+
+      - name: Install package with Nipoppy main
+        run: |
+          uv sync --locked --no-dev --group test
+          uv pip install "nipoppy @ git+https://github.com/nipoppy/nipoppy@main"
+          python -c "from importlib.metadata import version; print('Nipoppy', version('nipoppy'))"
 
       - name: Run tests
         run: python -m pytest
