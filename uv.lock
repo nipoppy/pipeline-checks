@@ -521,7 +521,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "click" },
-    { name = "nipoppy" },
+    { name = "nipoppy", specifier = ">=0.4.8,<0.5.0" },
     { name = "packaging" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pyyaml" },
