@@ -12,7 +12,7 @@ from nipoppy.zenodo_api import ZenodoAPIError
 from nipoppy_pipeline_tools import cli
 from nipoppy_pipeline_tools.bundle import Bundle, bundle_files
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
-from nipoppy_pipeline_tools.config import ChecksConfig, Policy
+from nipoppy_pipeline_tools.config import ChecksConfig, Policy, Setup
 from nipoppy_pipeline_tools.findings import (
     PipelineReport,
     Report,
@@ -20,6 +20,7 @@ from nipoppy_pipeline_tools.findings import (
     TierResult,
     TierStatus,
 )
+from nipoppy_pipeline_tools.nipoppy_cli import UploadResult
 from nipoppy_pipeline_tools.tiers import publication as pub
 from nipoppy_pipeline_tools.tiers.base import REGISTRY, CheckContext
 from nipoppy_pipeline_tools.tiers.publication import checks as pub_checks
@@ -271,6 +272,7 @@ class FakeUpload:
 
     calls = []
     succeeds = True
+    record_id = "77"
 
     @classmethod
     def upload(cls, pipeline_dir, password_file, zenodo_id=None, community=False):
@@ -282,7 +284,7 @@ class FakeUpload:
                 "community": community,
             }
         )
-        return cls.succeeds
+        return UploadResult(cls.succeeds, cls.record_id if cls.succeeds else None)
 
 
 @pytest.fixture
@@ -621,3 +623,56 @@ class TestPublishChanged:
         result = publish_changed(*args)
         assert result.exit_code == cli.EXIT_USAGE, result.output
         assert FakeUpload.calls == []
+
+
+COMMUNITY = "3f8c1e2a-1b2c-4d5e-8f90-a1b2c3d4e5f6"
+
+
+@pytest.fixture
+def inclusions(repo, monkeypatch):
+    """Set ``communities`` in setup.yml and record the inclusion requests."""
+    config_dir = repo / ".nipoppy-pipeline-tools"
+    config_dir.mkdir()
+    (config_dir / "setup.yml").write_text(f"communities: ['{COMMUNITY}']\n")
+    vcs(repo, "add", ".")
+    vcs(repo, "commit", "-m", "setup")
+    requests = []
+
+    def request(record_id, community_ids, token_file):
+        requests.append((record_id, community_ids))
+
+    monkeypatch.setattr(cli, "request_inclusion", request)
+    return requests
+
+
+class TestCommunities:
+    def test_new_record_is_requested(self, publish, inclusions):
+        result = publish("--yes")
+        assert result.exit_code == 0, result.output
+        assert inclusions == [("77", [COMMUNITY])]
+        assert "Requested inclusion of Zenodo record 77 in 1 community" in result.output
+
+    def test_new_version_isnt_requested(self, publish, inclusions):
+        assert publish("--yes", "--zenodo-id", "8").exit_code == 0
+        assert inclusions == []
+
+    def test_request_fails(self, publish, inclusions, monkeypatch):
+        def fail(*args):
+            raise ZenodoAPIError("not allowed")
+
+        monkeypatch.setattr(cli, "request_inclusion", fail)
+        result = publish("--yes")
+        assert result.exit_code == cli.EXIT_USAGE
+        assert "inclusion request failed: not allowed" in result.output
+
+    def test_record_id_unknown(self, publish, inclusions, monkeypatch):
+        monkeypatch.setattr(FakeUpload, "record_id", None)
+        result = publish("--yes")
+        assert result.exit_code == cli.EXIT_USAGE
+        assert "request-inclusion" in result.output
+        assert inclusions == []
+
+    @pytest.mark.parametrize("community", ["my-lab", COMMUNITY.upper()])
+    def test_setup_rejects_names(self, community):
+        with pytest.raises(ValueError, match="isn't a Zenodo community id"):
+            Setup(communities=[community])

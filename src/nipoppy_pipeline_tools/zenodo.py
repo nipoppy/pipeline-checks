@@ -7,8 +7,10 @@ served by ``/api/records`` (Zenodo's default JSON serialization).
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -16,6 +18,10 @@ from nipoppy.zenodo_api import ZenodoAPI, ZenodoAPIError
 
 NIPOPPY_KEYWORD = "Nipoppy"
 NIPOPPY_COMMUNITY = "nipoppy"
+
+COMMUNITY_ID = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+)
 
 # Largest page size Zenodo accepts for unauthenticated searches.
 MAX_PAGE_SIZE = 25
@@ -180,3 +186,34 @@ def get_file_checksums(record: dict) -> dict[str, tuple[int, str]]:
         file["key"]: (int(file["size"]), file["checksum"].removeprefix("md5:"))
         for file in record.get("files", [])
     }
+
+
+def check_community_id(community_id: str) -> str:
+    """Return ``community_id`` if it is a Zenodo community's id (a UUID).
+
+    Raises ValueError otherwise, e.g. for the community's name.
+    """
+    if not COMMUNITY_ID.fullmatch(community_id):
+        raise ValueError(
+            f"{community_id!r} isn't a Zenodo community id. Use the community's "
+            "UUID, the id in https://zenodo.org/api/communities/<name>."
+        )
+    return community_id
+
+
+def request_inclusion(
+    record_id: str, community_ids: list[str], token_file: Path
+) -> None:
+    """Ask each community in ``community_ids`` to include Zenodo record ``record_id``.
+
+    A record that is already included, or already requested, is skipped with a
+    warning. Raises ZenodoAPIError if a request fails.
+    """
+    for community_id in community_ids:
+        check_community_id(community_id)
+    api = ZenodoAPI(password_file=token_file)
+    try:
+        for community_id in community_ids:
+            api.request_community_inclusion(record_id, community_id)
+    finally:
+        api.close()

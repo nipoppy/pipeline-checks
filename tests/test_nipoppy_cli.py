@@ -1,5 +1,6 @@
 """Tests for running Nipoppy's CLI."""
 
+import io
 import subprocess
 from pathlib import Path
 
@@ -26,11 +27,36 @@ def commands(monkeypatch) -> Commands:
     return ran
 
 
+class Uploads(list):
+    """Command lines started with Popen, answered with ``output`` and ``returncode``."""
+
+    output = (
+        "INFO Pipeline successfully uploaded at https://doi.org/10.5281/zenodo.42\n"
+    )
+    returncode = 0
+
+
+@pytest.fixture
+def uploads(monkeypatch) -> Uploads:
+    started = Uploads()
+
+    class Process:
+        def __init__(self, args, **kwargs):
+            started.append(args)
+            self.stdout = io.StringIO(started.output)
+
+        def wait(self):
+            return started.returncode
+
+    monkeypatch.setattr(nipoppy_cli.subprocess, "Popen", Process)
+    return started
+
+
 class TestUploadPipeline:
-    def test_new_record(self, commands):
-        ok = nipoppy_cli.upload_pipeline(Path("pipe"), Path("token"))
-        assert ok
-        ([_, *args],) = commands
+    def test_new_record(self, uploads, capsys):
+        result = nipoppy_cli.upload_pipeline(Path("pipe"), Path("token"))
+        assert result == nipoppy_cli.UploadResult(True, "42")
+        ([_, *args],) = uploads
         assert args == [
             "pipeline",
             "upload",
@@ -39,17 +65,23 @@ class TestUploadPipeline:
             "--yes",
             "pipe",
         ]
+        assert "zenodo.42" in capsys.readouterr().out
 
-    def test_new_version_in_community(self, commands):
+    def test_new_version_in_community(self, uploads):
         nipoppy_cli.upload_pipeline(
             Path("pipe"), Path("token"), zenodo_id="7", community=True
         )
-        ([_, *args],) = commands
+        ([_, *args],) = uploads
         assert args[-4:] == ["--zenodo-id", "7", "--community", "pipe"]
 
-    def test_failure(self, commands):
-        commands.result = subprocess.CompletedProcess([], 1)
-        assert not nipoppy_cli.upload_pipeline(Path("pipe"), Path("token"))
+    def test_unchanged_files(self, uploads):
+        uploads.output = "WARNING Pipeline files are unchanged; skipping upload\n"
+        result = nipoppy_cli.upload_pipeline(Path("pipe"), Path("token"), "7")
+        assert result == nipoppy_cli.UploadResult(True, None)
+
+    def test_failure(self, uploads):
+        uploads.returncode = 1
+        assert not nipoppy_cli.upload_pipeline(Path("pipe"), Path("token")).succeeded
 
 
 class TestRunNipoppy:

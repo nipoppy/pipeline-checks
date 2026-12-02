@@ -7,6 +7,7 @@ import httpx
 import pytest
 from nipoppy.zenodo_api import ChecksumError, ZenodoAPIError
 
+from nipoppy_pipeline_tools import zenodo
 from nipoppy_pipeline_tools.zenodo import (
     PipelineKeywords,
     ZenodoClient,
@@ -189,3 +190,35 @@ class TestRecordHelpers:
         assert get_file_checksums(record) == {
             "config.json": (len(CONTENT), hashlib.md5(CONTENT).hexdigest())
         }
+
+
+class TestRequestInclusion:
+    def test_requests_each_community_and_closes(self, monkeypatch, tmp_path):
+        calls = []
+
+        class FakeAPI:
+            def __init__(self, password_file):
+                calls.append(("token", password_file))
+
+            def request_community_inclusion(self, record_id, community_id):
+                calls.append((record_id, community_id))
+
+            def close(self):
+                calls.append("closed")
+
+        monkeypatch.setattr(zenodo, "ZenodoAPI", FakeAPI)
+        ids = [
+            "3f8c1e2a-1b2c-4d5e-8f90-a1b2c3d4e5f6",
+            "00000000-0000-4000-8000-000000000000",
+        ]
+        zenodo.request_inclusion("12", ids, tmp_path / "token")
+        assert calls == [
+            ("token", tmp_path / "token"),
+            ("12", ids[0]),
+            ("12", ids[1]),
+            "closed",
+        ]
+
+    def test_refuses_community_names(self, tmp_path):
+        with pytest.raises(ValueError, match="isn't a Zenodo community id"):
+            zenodo.request_inclusion("12", ["nipoppy"], tmp_path / "token")

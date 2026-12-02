@@ -16,6 +16,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import click
+import httpx
+from nipoppy.zenodo_api import ZenodoAPIError
 
 from nipoppy_pipeline_tools import __version__
 from nipoppy_pipeline_tools.bundle import (
@@ -44,6 +46,7 @@ from nipoppy_pipeline_tools.sync import (
 )
 from nipoppy_pipeline_tools.tiers.base import CheckContext
 from nipoppy_pipeline_tools.tiers.runner import run_tier
+from nipoppy_pipeline_tools.zenodo import request_inclusion
 
 EXIT_OK, EXIT_BLOCKING, EXIT_USAGE = 0, 1, 2
 TIER_NAMES = ", ".join(t.value for t in TIER_ORDER)
@@ -702,12 +705,15 @@ def publish(
         raise SystemExit(EXIT_BLOCKING)
     if outcome == _Outcome.UPLOAD_FAILED:
         raise SetupError("Upload failed; see Nipoppy's output above.")
+    if outcome == _Outcome.INCLUSION_FAILED:
+        raise SystemExit(EXIT_USAGE)
 
 
 class _Outcome(str, Enum):
     UPLOADED = "uploaded"
     CHECKS_FAILED = "checks failed; not uploaded"
     UPLOAD_FAILED = "upload failed"
+    INCLUSION_FAILED = "uploaded, but a community inclusion request failed"
     NEW_RECORD = "no entry in zenodo_ids.json; publish it locally to create its record"
 
 
@@ -759,8 +765,35 @@ class _Publisher:
         click.echo("The upload is permanent and publishes immediately.")
         if not self.yes and not click.confirm("Upload now?"):
             raise click.Abort()
-        if not upload_pipeline(bundle.path, self.token_file, zenodo_id, self.community):
+        result = upload_pipeline(
+            bundle.path, self.token_file, zenodo_id, self.community
+        )
+        if not result.succeeded:
             return _Outcome.UPLOAD_FAILED
+        if zenodo_id is None and self.config.setup.communities:
+            return self._request_inclusion(result.record_id)
+        return _Outcome.UPLOADED
+
+    def _request_inclusion(self, record_id: str | None) -> _Outcome:
+        """Ask the communities in setup.yml to include the new record."""
+        communities = self.config.setup.communities
+        if record_id is None:
+            click.echo(
+                "Couldn't read the new record's id from Nipoppy's output; request "
+                "its inclusion with: nipoppy-pipeline-tools request-inclusion "
+                "<record id>",
+                err=True,
+            )
+            return _Outcome.INCLUSION_FAILED
+        try:
+            request_inclusion(record_id, communities, self.token_file)
+        except (ZenodoAPIError, httpx.HTTPError) as error:
+            click.echo(f"Community inclusion request failed: {error}", err=True)
+            return _Outcome.INCLUSION_FAILED
+        click.echo(
+            f"Requested inclusion of Zenodo record {record_id} in "
+            f"{len(communities)} communit{'y' if len(communities) == 1 else 'ies'}."
+        )
         return _Outcome.UPLOADED
 
     def _check(self, bundle: Bundle, e2e_report: Report | None) -> Report:
@@ -841,7 +874,7 @@ def _publish_changed(
     click.echo(summary)
     if summary_path:
         summary_path.write_text(summary)
-    if _Outcome.UPLOAD_FAILED in outcomes.values():
+    if {_Outcome.UPLOAD_FAILED, _Outcome.INCLUSION_FAILED} & set(outcomes.values()):
         raise SystemExit(EXIT_USAGE)
     if _Outcome.CHECKS_FAILED in outcomes.values():
         raise SystemExit(EXIT_BLOCKING)

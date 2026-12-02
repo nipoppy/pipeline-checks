@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from nipoppy.utils.utils import FPATH_DEFAULT_LAYOUT
@@ -14,6 +16,11 @@ from nipoppy.utils.utils import FPATH_DEFAULT_LAYOUT
 # codes, so messages can be read back from it.
 CONSOLE_ENV = {"COLUMNS": "10000", "NO_COLOR": "1"}
 BOX_CHARACTERS = " \t│─╭╮╰╯"
+
+# Nipoppy's message after an upload, e.g. "Pipeline successfully uploaded at
+# https://doi.org/10.5281/zenodo.123".
+UPLOADED_MESSAGE = "successfully uploaded at"
+DOI_RECORD_ID = re.compile(r"zenodo\.(\d+)")
 
 # Given explicitly so that NIPOPPY_LAYOUT, from the environment or a .env file,
 # doesn't change where Nipoppy puts the study's files.
@@ -114,15 +121,25 @@ def install_pipeline(study_root: Path, source: Path) -> None:
     )
 
 
+@dataclass
+class UploadResult:
+    """Outcome of ``nipoppy pipeline upload``."""
+
+    succeeded: bool
+    # Id of the uploaded Zenodo record; None if nothing was uploaded, e.g. because
+    # the files were the same as the latest version.
+    record_id: str | None = None
+
+
 def upload_pipeline(
     pipeline_dir: Path,
     password_file: Path,
     zenodo_id: str | None = None,
     community: bool = False,
-) -> bool:
+) -> UploadResult:
     """Upload ``pipeline_dir`` to Zenodo with ``nipoppy pipeline upload --yes``.
 
-    Nipoppy's output goes to the terminal. Returns whether the upload succeeded.
+    Nipoppy's output is copied to stdout as it runs.
     """
     args = ["pipeline", "upload", "--password-file", str(password_file), "--yes"]
     if zenodo_id is not None:
@@ -130,7 +147,17 @@ def upload_pipeline(
     if community:
         args.append("--community")
     args.append(str(pipeline_dir))
-    process = subprocess.run(
-        [executable("nipoppy"), *args], stdin=subprocess.DEVNULL, check=False
+    process = subprocess.Popen(
+        [executable("nipoppy"), *args],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env=nipoppy_env(),
     )
-    return process.returncode == 0
+    record_id = None
+    for line in process.stdout:
+        sys.stdout.write(line)
+        if UPLOADED_MESSAGE in line and (match := DOI_RECORD_ID.search(line)):
+            record_id = match.group(1)
+    return UploadResult(process.wait() == 0, record_id)

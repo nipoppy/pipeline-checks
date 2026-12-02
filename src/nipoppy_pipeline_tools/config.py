@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
 
 from nipoppy_pipeline_tools.catalog import EXEMPTABLE_CHECK_IDS, OVERRIDABLE_CHECK_IDS
 from nipoppy_pipeline_tools.findings import Severity, Tier
+from nipoppy_pipeline_tools.zenodo import check_community_id
 
 CONFIG_DIRNAME = ".nipoppy-pipeline-tools"
 POLICY_FILENAME = "policy.yml"
@@ -241,7 +242,19 @@ class Setup(_Model):
         "extraction pipelines depend on when they aren't in this repo.",
     )
     e2e_defaults: EndToEndDefaults = Field(default_factory=EndToEndDefaults)
+    communities: list[str] = Field(
+        default_factory=list,
+        description="Ids of the Zenodo communities that publish asks to include "
+        "each new record in. New versions stay in their record's communities.",
+    )
     pipelines: dict[str, PipelineEntry] = Field(default_factory=dict)
+
+    @field_validator("communities")
+    @classmethod
+    def _community_ids(cls, value: list[str]) -> list[str]:
+        for community_id in value:
+            check_community_id(community_id)
+        return value
 
     def for_pipeline(self, name: str, version: str) -> PipelineSetup | None:
         """Return the setup for pipeline ``name`` at ``version``.
