@@ -1,9 +1,7 @@
 # Reusable workflow: publish new versions of existing Zenodo records from a
 # pipeline repo, after a pull request merged.
 #
-# Call it from a workflow that runs on pushes to the default branch, pinned to
-# a release tag. It installs nipoppy-pipeline-tools from the commit it was
-# called at, so only the ref in `uses:` needs updating, e.g. by Dependabot:
+# Call it from a workflow that runs on pushes to the default branch.
 #
 #   on:
 #     push:

@@ -1,8 +1,6 @@
 # Reusable workflow: keep an authoring repo in line with Zenodo through the mirror.
 #
-# Call it daily from the authoring repo, pinned to a release tag. It installs
-# nipoppy-pipeline-tools from the commit it was called at, so only the ref in
-# `uses:` needs updating, e.g. by Dependabot:
+# Call it daily from the authoring repo.
 #
 #   on:
 #     schedule:

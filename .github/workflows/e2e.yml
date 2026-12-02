@@ -9,15 +9,8 @@
 #       with:
 #         pipelines: pipelines/processing/mriqc-24.0.2
 #
-# The job installs nipoppy-pipeline-tools from the commit this workflow was
-# called at, so only the ref in `uses:` needs updating, e.g. by Dependabot.
-#
 # The VM's runner group must allow only this workflow (at the pinned ref) and
 # runner-heartbeat.yml; see infra/README.md.
-#
-# Nothing from the calling repo is executed: the checkout is passed to the job
-# user as data, the CLI comes from an upstream commit (or PyPI), and policy.yml
-# is taken from the default branch, so a pull request can't loosen it.
 name: end-to-end
 
 on:

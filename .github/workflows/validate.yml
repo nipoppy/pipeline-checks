@@ -14,9 +14,6 @@
 #       uses: nipoppy/pipeline-tools/.github/workflows/validate.yml@vX.Y.Z
 #       permissions: {contents: read, pull-requests: write}
 #
-# It installs nipoppy-pipeline-tools from the commit it was called at, so only
-# the ref in `uses:` needs updating, e.g. by Dependabot.
-#
 # The repo's files are read as data; the simulation tier renders commands and
 # runs no container.
 name: validate
