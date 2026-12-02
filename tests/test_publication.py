@@ -530,3 +530,94 @@ class TestCheckOption:
             ],
         )
         assert result.exit_code == 0, result.output
+
+
+SECOND_PATH = "pipelines/processing/other-2.0.0"
+
+
+@pytest.fixture
+def publish_changed(publish, repo, tmp_path, monkeypatch):
+    """Return a function that runs ``publish --changed-since`` with mocks.
+
+    The repo gets a second pipeline without a Zenodo entry, then a commit that
+    changes both pipelines.
+    """
+    second = repo / SECOND_PATH
+    second.mkdir(parents=True)
+    (second / "config.json").write_text(
+        json.dumps({"NAME": "other", "VERSION": "2.0.0", "PIPELINE_TYPE": "processing"})
+    )
+    write_ids(repo)
+    vcs(repo, "add", ".")
+    vcs(repo, "commit", "-m", "second pipeline")
+    (repo / BUNDLE_PATH / "invocation.json").write_text('{"a": 1}')
+    (second / "invocation.json").write_text("{}")
+    vcs(repo, "add", ".")
+    vcs(repo, "commit", "-m", "change both")
+    monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
+    token = tmp_path / "token"
+
+    def invoke(*args):
+        return CliRunner().invoke(
+            cli.main,
+            [
+                "publish",
+                "--repo-root",
+                str(repo),
+                "--zenodo-token-file",
+                str(token),
+                "--yes",
+                *args,
+            ],
+        )
+
+    invoke.statuses = publish.statuses
+    return invoke
+
+
+class TestPublishChanged:
+    def test_publishes_changed_pipelines_with_a_record(self, publish_changed, tmp_path):
+        summary = tmp_path / "summary.md"
+        result = publish_changed("--changed-since", "HEAD~1", "--summary", str(summary))
+        assert result.exit_code == 0, result.output
+        (call,) = FakeUpload.calls
+        assert call["zenodo_id"] == "1"
+        assert call["pipeline_dir"].name == "tool-1.0.0"
+        text = summary.read_text()
+        assert f"`{BUNDLE_PATH}`: uploaded" in text
+        assert f"`{SECOND_PATH}`: no entry in zenodo_ids.json" in text
+
+    def test_nothing_changed(self, publish_changed):
+        result = publish_changed("--changed-since", "HEAD")
+        assert result.exit_code == 0, result.output
+        assert "nothing to publish" in result.output
+        assert FakeUpload.calls == []
+
+    def test_failed_checks(self, publish_changed):
+        publish_changed.statuses[Tier.SIMULATION] = TierStatus.FAILED
+        result = publish_changed("--changed-since", "HEAD~1")
+        assert result.exit_code == cli.EXIT_BLOCKING
+        assert "checks failed; not uploaded" in result.output
+        assert FakeUpload.calls == []
+
+    def test_failed_upload(self, publish_changed):
+        FakeUpload.succeeds = False
+        result = publish_changed("--changed-since", "HEAD~1")
+        assert result.exit_code == cli.EXIT_USAGE
+        assert "upload failed" in result.output
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            [],
+            [BUNDLE_PATH, "--changed-since", "HEAD~1"],
+            ["--changed-since", "HEAD~1", "--zenodo-id", "1"],
+            ["--changed-since", "HEAD~1", "--new-record"],
+            [BUNDLE_PATH, "--summary", "summary.md"],
+        ],
+    )
+    def test_invalid_combinations(self, publish_changed, repo, args):
+        args = [str(repo / a) if a == BUNDLE_PATH else a for a in args]
+        result = publish_changed(*args)
+        assert result.exit_code == cli.EXIT_USAGE, result.output
+        assert FakeUpload.calls == []

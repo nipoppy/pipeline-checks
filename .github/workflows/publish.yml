@@ -1,8 +1,8 @@
-# Reusable workflow: publish a new version of an existing Zenodo record from a
-# community repo, after a pull request merged.
+# Reusable workflow: publish new versions of existing Zenodo records from a
+# pipeline repo, after a pull request merged.
 #
 # Call it from a workflow that runs on pushes to the default branch, pinned to
-# a release tag, once per pipeline:
+# a release tag:
 #
 #   on:
 #     push:
@@ -11,21 +11,30 @@
 #     publish:
 #       uses: nipoppy/pipeline-tools/.github/workflows/publish.yml@vX.Y.Z
 #       with:
-#         pipeline: pipelines/processing/mriqc-24.0.2
-#         zenodo-id: "1234567"
 #         pipeline-tools-version: X.Y.Z
 #       secrets:
 #         zenodo-token: ${{ secrets.ZENODO_TOKEN }}
 #
-# The token is the Zenodo token of one community admin. Store it as a secret of
-# the environment named by `environment` (default zenodo-admin), and restrict
-# that environment to the default branch and, if wanted, to required reviewers.
+# Without the `pipeline` input, it publishes every pipeline with files changed
+# by the push that has an entry in zenodo_ids.json, as a new version of that
+# record. Changed pipelines without an entry are listed in the job summary and
+# skipped: create their record by publishing locally. With `pipeline` and
+# `zenodo-id`, it publishes that one pipeline, e.g. from a workflow_dispatch
+# caller.
+#
+# The token is the Zenodo token of someone who can publish new versions of the
+# records: their owner, or a curator of a community the records are in. Store
+# it as a secret of the environment named by `environment` (default
+# zenodo-admin), and restrict that environment to the default branch and, if
+# wanted, to required reviewers.
 #
 # The job runs `nipoppy-pipeline-tools publish --yes`: static and simulation
-# tiers, then the publication tier, then Nipoppy's upload. Nothing is uploaded
-# if any check fails. The upload is permanent. The clean-tree check is off
-# because CI starts from a fresh checkout; the job refuses to run anywhere but
-# the default branch.
+# tiers, then the publication tier, then Nipoppy's upload, for each pipeline.
+# Nothing is uploaded for a pipeline whose checks fail, and Nipoppy skips the
+# upload if its files are the same as the record's latest version (e.g. after
+# merging a pull request from pull.yml). Uploads are permanent. The clean-tree
+# check is off because CI starts from a fresh checkout; the job refuses to run
+# anywhere but the default branch.
 #
 # Which tiers must have passed is set by `required_tiers` in policy.yml
 # (default: static and simulation). This workflow doesn't run the end-to-end
@@ -37,13 +46,13 @@ on:
   workflow_call:
     inputs:
       pipeline:
-        description: Pipeline directory relative to the repo root.
+        description: "Pipeline directory relative to the repo root. Default: every pipeline changed by the push that has an entry in zenodo_ids.json."
         type: string
-        required: true
+        default: ""
       zenodo-id:
-        description: Concept or record id of the existing Zenodo record.
+        description: Concept or record id of the existing Zenodo record. Required with `pipeline`.
         type: string
-        required: true
+        default: ""
       pipeline-tools-version:
         description: nipoppy-pipeline-tools release on PyPI.
         type: string
@@ -58,7 +67,7 @@ on:
         default: false
     secrets:
       zenodo-token:
-        description: Zenodo token of a community admin.
+        description: Zenodo token of someone who can publish new versions of the records.
         required: true
 
 permissions:
@@ -67,8 +76,12 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     environment: ${{ inputs.environment }}
+    # One upload at a time; never cancel a run that may be uploading.
+    concurrency:
+      group: pipeline-tools-publish-${{ github.repository }}
+      cancel-in-progress: false
     steps:
       - name: Check inputs and the branch
         env:
@@ -77,21 +90,30 @@ jobs:
           VERSION: ${{ inputs.pipeline-tools-version }}
           REF: ${{ github.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
           [[ $REF == "refs/heads/$DEFAULT_BRANCH" ]] ||
             fail "publishing runs only on the default branch ($DEFAULT_BRANCH), not $REF"
-          [[ $ZENODO_ID =~ ^[0-9]+$ ]] || fail "invalid zenodo-id: $ZENODO_ID"
           [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]] ||
             fail "invalid pipeline-tools-version: $VERSION"
-          [[ $PIPELINE =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$PIPELINE/ != */../* && /$PIPELINE/ != */./* && $PIPELINE != *//* ]] ||
-            fail "invalid pipeline path: $PIPELINE"
+          if [[ -z $PIPELINE ]]; then
+            [[ -z $ZENODO_ID ]] || fail "zenodo-id needs pipeline"
+            [[ $EVENT == push ]] ||
+              fail "without pipeline, the caller must run on push, not $EVENT"
+          else
+            [[ $ZENODO_ID =~ ^[0-9]+$ ]] || fail "invalid zenodo-id: $ZENODO_ID"
+            [[ $PIPELINE =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$PIPELINE/ != */../* && /$PIPELINE/ != */./* && $PIPELINE != *//* ]] ||
+              fail "invalid pipeline path: $PIPELINE"
+          fi
 
       - name: Check out the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+          # The commit before the push, to find the changed pipelines.
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
@@ -109,6 +131,7 @@ jobs:
           ZENODO_ID: ${{ inputs.zenodo-id }}
           COMMUNITY: ${{ inputs.community }}
           ZENODO_TOKEN: ${{ secrets.zenodo-token }}
+          BEFORE: ${{ github.event.before }}
           RUNNER_TEMP_DIR: ${{ runner.temp }}
         run: |
           set -euo pipefail
@@ -117,14 +140,14 @@ jobs:
           trap 'rm -f "$token_file"' EXIT
           printf '%s' "$ZENODO_TOKEN" >"$token_file"
           mkdir -p "$RUNNER_TEMP_DIR/output"
-          args=(
-            "$PIPELINE"
-            --zenodo-token-file "$token_file"
-            --zenodo-id "$ZENODO_ID"
-            --no-clean-tree-check
-            --yes
-            --report "$RUNNER_TEMP_DIR/output/report.json"
-          )
+          args=(--zenodo-token-file "$token_file" --no-clean-tree-check --yes)
+          if [[ -n $PIPELINE ]]; then
+            args+=("$PIPELINE" --zenodo-id "$ZENODO_ID" --report "$RUNNER_TEMP_DIR/output/report.json")
+          else
+            # A new branch has no previous commit; compare with the parent instead.
+            if [[ ! $BEFORE =~ ^[0-9a-f]{40}$ || $BEFORE =~ ^0+$ ]]; then BEFORE=HEAD~1; fi
+            args+=(--changed-since "$BEFORE" --summary "$GITHUB_STEP_SUMMARY")
+          fi
           if [[ $COMMUNITY == true ]]; then args+=(--community); fi
           nipoppy-pipeline-tools publish "${args[@]}" | tee "$RUNNER_TEMP_DIR/output/publish.log"
 

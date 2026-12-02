@@ -56,6 +56,14 @@ A `--zenodo-id` that doesn't match the pipeline's entry in `zenodo_ids.json` is 
 Without a Zenodo id, publishing is refused if the [mirror](#pull-update-pipelines-from-zenodo) shows that Zenodo already has this pipeline version; `--new-record` creates a separate record anyway.
 If `--community` is passed, an inclusion request for the Nipoppy Zenodo community will be made.
 
+```console
+nipoppy-pipeline-tools publish --changed-since <GIT_REF> --zenodo-token-file <ZENODO_TOKEN_FILE>
+```
+
+With `--changed-since`, every pipeline with files changed since the git ref is checked and uploaded in turn, as a new version of its record in `zenodo_ids.json`.
+Changed pipelines that aren't in `zenodo_ids.json` are listed and skipped, since they need a new record.
+`publish.yml` uses this to publish what a merged pull request changed.
+
 ### `pull`: update pipelines from Zenodo
 
 ```console
@@ -143,7 +151,7 @@ Each workflow file starts with a comment that shows how to call it.
 | [`action.yml`](action.yml) | Composite action: installs the tools and runs `check` |
 | [`validate.yml`](.github/workflows/validate.yml) | Reusable workflow: when triggered by pull requests, checks changed pipelines and comments the result on the pull request. Otherwise, checks all pipelines. |
 | [`e2e.yml`](.github/workflows/e2e.yml) | Reusable workflow: runs the end-to-end tier on the self-hosted runner |
-| [`publish.yml`](.github/workflows/publish.yml) | Reusable workflow: publishes a new version of an existing record |
+| [`publish.yml`](.github/workflows/publish.yml) | Reusable workflow: publishes new versions of the existing records that a push changed |
 | [`pull.yml`](.github/workflows/pull.yml) | Reusable workflow: runs `pull` and opens a pull request that merges itself once the repo's checks pass |
 | [`runner-heartbeat.yml`](.github/workflows/runner-heartbeat.yml) | Weekly check that the self-hosted runner is online |
 

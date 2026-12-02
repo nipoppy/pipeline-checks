@@ -9,6 +9,8 @@ from __future__ import annotations
 import hashlib
 import subprocess
 from contextlib import ExitStack
+from dataclasses import dataclass
+from enum import Enum
 from importlib.metadata import version as package_version
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -527,7 +529,24 @@ def _blocking_lines(report: Report) -> list[str]:
 
 @main.command()
 @click.argument(
-    "bundle", metavar="PIPELINE", type=click.Path(file_okay=False, path_type=Path)
+    "bundle",
+    metavar="[PIPELINE]",
+    required=False,
+    type=click.Path(file_okay=False, path_type=Path),
+)
+@click.option(
+    "--changed-since",
+    metavar="REF",
+    help="Instead of PIPELINE, publish every pipeline with files changed since git "
+    "ref REF that has an entry in zenodo_ids.json, as a new version of that "
+    "record. Changed pipelines without an entry are listed and skipped.",
+)
+@click.option(
+    "--summary",
+    "summary_path",
+    type=click.Path(dir_okay=False, path_type=Path),
+    help="With --changed-since, write a Markdown summary of what was published to "
+    "this path.",
 )
 @click.option(
     "--zenodo-token-file",
@@ -593,7 +612,9 @@ def _blocking_lines(report: Report) -> list[str]:
 @click.option("--yes", is_flag=True, help="Don't ask for confirmation before upload.")
 @_publication_options
 def publish(
-    bundle: Path,
+    bundle: Path | None,
+    changed_since: str | None,
+    summary_path: Path | None,
     zenodo_token_file: Path,
     zenodo_id: str | None,
     community: bool,
@@ -616,98 +637,222 @@ def publish(
     pipeline's Zenodo record in zenodo_ids.json is the latest version, and the
     repo is on the default branch with no uncommitted changes in PIPELINE. Nothing is
     uploaded if any check fails. The upload uses nipoppy pipeline upload, is
-    permanent and publishes immediately.
+    permanent and publishes immediately. Nipoppy skips the upload if the files
+    are the same as the record's latest version.
+
+    With --changed-since, each changed pipeline is checked and uploaded in turn;
+    one failing doesn't stop the others.
 
     \b
     Exit codes:
-      0  uploaded
-      1  a check failed; nothing was uploaded
-      2  invalid input, or the upload failed
+      0  uploaded, or nothing to upload
+      1  a check failed; nothing was uploaded for that pipeline
+      2  invalid input, or an upload failed
     """
     _require_parent(report_path, "--report")
+    _require_parent(summary_path, "--summary")
+    if (bundle is None) == (changed_since is None):
+        raise SetupError("Give either PIPELINE or --changed-since.")
+    if changed_since is not None:
+        for name, value in (
+            ("--zenodo-id", zenodo_id),
+            ("--end-to-end-report", end_to_end_report),
+            ("--report", report_path),
+            ("--new-record", new_record),
+        ):
+            if value:
+                raise SetupError(f"{name} needs a single PIPELINE.")
+    elif summary_path is not None:
+        raise SetupError("--summary needs --changed-since.")
     if config_dir is not None and not config_dir.is_dir():
         raise SetupError(f"Config directory not found: {config_dir}")
     config_dir = config_dir or repo_root / CONFIG_DIRNAME
+    ids_path = zenodo_ids_path or repo_root / ZENODO_IDS_FILENAME
     e2e_report = _load_report(end_to_end_report)
     try:
         config = load_config(config_dir)
         all_bundles = discover_bundles(repo_root, config.setup.pipeline_globs)
+    except (ValueError, FileNotFoundError) as error:
+        raise SetupError(str(error)) from None
+    publisher = _Publisher(
+        config=config,
+        config_dir=config_dir,
+        repo_root=repo_root,
+        all_bundles=all_bundles,
+        work_dir=work_dir,
+        token_file=zenodo_token_file,
+        community=community,
+        yes=yes,
+        publication_options=(zenodo_ids_path, default_branch, no_clean_tree_check),
+    )
+    if changed_since is not None:
+        _publish_changed(publisher, changed_since, ids_path, summary_path)
+        return
+
+    try:
         selected = Bundle.from_dir(bundle)
-        bundle_paths = {selected.path: relative_path(selected.path, repo_root)}
-        zenodo_id = _zenodo_id_to_update(
-            zenodo_id,
-            zenodo_ids_path or repo_root / ZENODO_IDS_FILENAME,
-            bundle_paths[selected.path],
-        )
+        path = relative_path(selected.path, repo_root)
+        zenodo_id = _zenodo_id_to_update(zenodo_id, ids_path, path)
     except (ValueError, FileNotFoundError) as error:
         raise SetupError(str(error)) from None
     if zenodo_id is None and not new_record:
         _refuse_existing_record(selected, Mirror(mirror))
+    outcome = publisher.publish(selected, zenodo_id, e2e_report, report_path)
+    if outcome == _Outcome.CHECKS_FAILED:
+        raise SystemExit(EXIT_BLOCKING)
+    if outcome == _Outcome.UPLOAD_FAILED:
+        raise SetupError("Upload failed; see Nipoppy's output above.")
 
-    try:
-        with ExitStack() as stack:
-            if work_dir is None:
-                work_dir = Path(stack.enter_context(TemporaryDirectory()))
 
-            def run(tiers, subdir, publication=None):
-                return _run(
-                    config,
-                    config_dir,
-                    tiers,
-                    repo_root,
-                    all_bundles,
-                    [selected],
-                    bundle_paths,
-                    None,
-                    work_dir / subdir,
-                    publication,
-                )
+class _Outcome(str, Enum):
+    UPLOADED = "uploaded"
+    CHECKS_FAILED = "checks failed; not uploaded"
+    UPLOAD_FAILED = "upload failed"
+    NEW_RECORD = "no entry in zenodo_ids.json; publish it locally to create its record"
 
-            validation = run([Tier.STATIC, Tier.SIMULATION], "validation")
-            if e2e_report is not None:
-                _add_end_to_end(validation, e2e_report)
-            publication = run(
-                [Tier.PUBLICATION],
-                "publication",
-                _publication_context(
-                    validation, zenodo_ids_path, default_branch, no_clean_tree_check
-                ),
+
+@dataclass
+class _Publisher:
+    """Checks and uploads pipelines with the same settings."""
+
+    config: ChecksConfig
+    config_dir: Path
+    repo_root: Path
+    all_bundles: list[Bundle]
+    work_dir: Path | None
+    token_file: Path
+    community: bool
+    yes: bool
+    publication_options: tuple[Path | None, str, bool]
+
+    def publish(
+        self,
+        bundle: Bundle,
+        zenodo_id: str | None,
+        e2e_report: Report | None = None,
+        report_path: Path | None = None,
+    ) -> _Outcome:
+        """Check ``bundle``, then upload it as a new version of ``zenodo_id``.
+
+        Without ``zenodo_id`` it is uploaded as a new record. Raises
+        click.Abort if the user declines the upload.
+        """
+        report = self._check(bundle, e2e_report)
+        if report_path:
+            report.write_json(report_path)
+        if report.blocking:
+            click.echo("Not publishing; these checks failed:", err=True)
+            click.echo("\n".join(_blocking_lines(report)), err=True)
+            return _Outcome.CHECKS_FAILED
+
+        entry = report.pipelines[0]
+        click.echo(
+            f"All checks passed for {entry.path} "
+            f"({entry.pipeline_name} {entry.pipeline_version})."
+        )
+        if zenodo_id:
+            click.echo(
+                f"It will be uploaded as a new version of Zenodo record {zenodo_id}."
             )
-    except click.ClickException:
-        raise
-    except Exception as error:
-        raise SetupError(f"Internal error: {error!r}") from error
+        else:
+            click.echo("It will be uploaded as a new Zenodo record.")
+        click.echo("The upload is permanent and publishes immediately.")
+        if not self.yes and not click.confirm("Upload now?"):
+            raise click.Abort()
+        if not upload_pipeline(bundle.path, self.token_file, zenodo_id, self.community):
+            return _Outcome.UPLOAD_FAILED
+        return _Outcome.UPLOADED
 
-    report = validation
-    report.tiers_requested = [t.value for t in (Tier.STATIC, Tier.SIMULATION)] + [
-        Tier.PUBLICATION.value
-    ]
-    for entry, published in zip(report.pipelines, publication.pipelines, strict=True):
-        entry.tiers.update(published.tiers)
-    if report_path:
-        report.write_json(report_path)
-    if report.blocking:
-        click.echo("Not publishing; these checks failed:", err=True)
-        click.echo("\n".join(_blocking_lines(report)), err=True)
+    def _check(self, bundle: Bundle, e2e_report: Report | None) -> Report:
+        """Run the validation tiers, then the publication tier, on ``bundle``."""
+        bundle_paths = {bundle.path: relative_path(bundle.path, self.repo_root)}
+        try:
+            with ExitStack() as stack:
+                work_dir = self.work_dir
+                if work_dir is None:
+                    work_dir = Path(stack.enter_context(TemporaryDirectory()))
+                work_dir = work_dir / bundle_paths[bundle.path].replace("/", "_")
+
+                def run(tiers, subdir, publication=None):
+                    return _run(
+                        self.config,
+                        self.config_dir,
+                        tiers,
+                        self.repo_root,
+                        self.all_bundles,
+                        [bundle],
+                        bundle_paths,
+                        None,
+                        work_dir / subdir,
+                        publication,
+                    )
+
+                validation = run([Tier.STATIC, Tier.SIMULATION], "validation")
+                if e2e_report is not None:
+                    _add_end_to_end(validation, e2e_report)
+                publication = run(
+                    [Tier.PUBLICATION],
+                    "publication",
+                    _publication_context(validation, *self.publication_options),
+                )
+        except click.ClickException:
+            raise
+        except Exception as error:
+            raise SetupError(f"Internal error: {error!r}") from error
+
+        validation.tiers_requested = [
+            t.value for t in (Tier.STATIC, Tier.SIMULATION, Tier.PUBLICATION)
+        ]
+        for entry, published in zip(
+            validation.pipelines, publication.pipelines, strict=True
+        ):
+            entry.tiers.update(published.tiers)
+        return validation
+
+
+def _publish_changed(
+    publisher: _Publisher, ref: str, ids_path: Path, summary_path: Path | None
+) -> None:
+    """Publish the pipelines changed since ``ref`` that have a Zenodo record.
+
+    Exits with the most severe outcome's exit code.
+    """
+    repo_root = publisher.repo_root
+    changed = _changed_files(repo_root, ref)
+    try:
+        ids = ZenodoIds.read(ids_path)
+    except ValueError as error:
+        raise SetupError(f"{ids_path}: {error}") from None
+    outcomes: dict[str, _Outcome] = {}
+    for bundle in publisher.all_bundles:
+        path = relative_path(bundle.path, repo_root)
+        if not any(_is_under(f, path) for f in changed):
+            continue
+        found = ids.by_path(path)
+        if found is None:
+            outcomes[path] = _Outcome.NEW_RECORD
+            continue
+        click.echo(f"--- {path} (Zenodo concept {found[0]})")
+        outcomes[path] = publisher.publish(bundle, found[0])
+
+    if not outcomes:
+        click.echo(f"No pipelines changed since {ref}; nothing to publish.")
+    summary = _publish_summary(ref, outcomes)
+    click.echo(summary)
+    if summary_path:
+        summary_path.write_text(summary)
+    if _Outcome.UPLOAD_FAILED in outcomes.values():
+        raise SystemExit(EXIT_USAGE)
+    if _Outcome.CHECKS_FAILED in outcomes.values():
         raise SystemExit(EXIT_BLOCKING)
 
-    entry = report.pipelines[0]
-    click.echo(
-        f"All checks passed for {entry.path} "
-        f"({entry.pipeline_name} {entry.pipeline_version})."
-    )
-    if zenodo_id:
-        click.echo(
-            f"It will be uploaded as a new version of Zenodo record {zenodo_id}."
-        )
-    else:
-        click.echo("It will be uploaded as a new Zenodo record.")
-    click.echo("The upload is permanent and publishes immediately.")
-    if not yes and not click.confirm("Upload now?"):
-        raise click.Abort()
 
-    if not upload_pipeline(selected.path, zenodo_token_file, zenodo_id, community):
-        raise SetupError("Upload failed; see Nipoppy's output above.")
+def _publish_summary(ref: str, outcomes: dict[str, _Outcome]) -> str:
+    lines = [f"# Pipelines changed since {ref}", ""]
+    if not outcomes:
+        lines.append("None; nothing was published.")
+    lines.extend(f"- `{path}`: {outcome.value}" for path, outcome in outcomes.items())
+    return "\n".join(lines) + "\n"
 
 
 @main.command("pull")
