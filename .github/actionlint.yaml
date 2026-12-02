@@ -2,3 +2,9 @@ self-hosted-runner:
   # Label of the end-to-end runner on the VM (see infra/README.md).
   labels:
     - e2e
+paths:
+  .github/workflows/**/*.yml:
+    ignore:
+      # GitHub has these, but actionlint 1.7.12 doesn't know them yet:
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#job-context
+      - 'property "workflow_(sha|ref|repository|file_path)" is not defined in object type'

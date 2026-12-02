@@ -1,6 +1,8 @@
 # Reusable workflow: keep an authoring repo in line with Zenodo through the mirror.
 #
-# Call it daily from the authoring repo, pinned to a release tag:
+# Call it daily from the authoring repo, pinned to a release tag. It installs
+# nipoppy-pipeline-tools from the commit it was called at, so only the ref in
+# `uses:` needs updating, e.g. by Dependabot:
 #
 #   on:
 #     schedule:
@@ -9,15 +11,12 @@
 #   jobs:
 #     sync:
 #       uses: nipoppy/pipeline-tools/.github/workflows/pull.yml@vX.Y.Z
-#       with:
-#         pipeline-tools-version: X.Y.Z
 #       secrets:
 #         token: ${{ secrets.SYNC_TOKEN }}
 #
 # Or, with a GitHub App of your own instead of a personal access token:
 #
 #       with:
-#         pipeline-tools-version: X.Y.Z
 #         app-client-id: ${{ vars.MY_APP_CLIENT_ID }}
 #       secrets:
 #         app-private-key: ${{ secrets.MY_APP_PRIVATE_KEY }}
@@ -42,9 +41,9 @@ on:
   workflow_call:
     inputs:
       pipeline-tools-version:
-        description: nipoppy-pipeline-tools release on PyPI.
+        description: "nipoppy-pipeline-tools release on PyPI, or a full commit SHA of nipoppy/pipeline-tools. Default: the commit this workflow was called at."
         type: string
-        required: true
+        default: ""
       mirror:
         description: "Base URL of the mirror's raw files. Default: the main branch of nipoppy/pipeline-store-mirror."
         type: string
@@ -79,7 +78,8 @@ jobs:
     steps:
       - name: Check inputs
         env:
-          VERSION: ${{ inputs.pipeline-tools-version }}
+          VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          REPO: ${{ job.workflow_repository }}
           BRANCH: ${{ inputs.branch }}
           APP_CLIENT_ID: ${{ inputs.app-client-id }}
           HAS_TOKEN: ${{ secrets.token != '' }}
@@ -93,8 +93,10 @@ jobs:
             [[ $HAS_TOKEN == true ]] ||
               { echo "::error::give the token secret, or app-client-id and app-private-key"; exit 1; }
           fi
-          [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]] ||
+          [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ || $VERSION =~ ^[0-9a-f]{40}$ ]] ||
             { echo "::error::invalid pipeline-tools-version: $VERSION"; exit 1; }
+          [[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] ||
+            { echo "::error::invalid workflow repository: $REPO"; exit 1; }
           [[ $BRANCH =~ ^[A-Za-z0-9._-]+$ ]] ||
             { echo "::error::invalid branch: $BRANCH"; exit 1; }
 
@@ -121,8 +123,15 @@ jobs:
 
       - name: Install pipeline-tools
         env:
-          VERSION: ${{ inputs.pipeline-tools-version }}
-        run: python -m pip install "nipoppy-pipeline-tools==$VERSION"
+          VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          REPO: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          if [[ $VERSION =~ ^[0-9a-f]{40}$ ]]; then
+            python -m pip install "nipoppy-pipeline-tools @ git+https://github.com/$REPO@$VERSION"
+          else
+            python -m pip install "nipoppy-pipeline-tools==$VERSION"
+          fi
 
       - name: Pull from the mirror
         env:

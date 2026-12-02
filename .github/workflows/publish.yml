@@ -2,7 +2,8 @@
 # pipeline repo, after a pull request merged.
 #
 # Call it from a workflow that runs on pushes to the default branch, pinned to
-# a release tag:
+# a release tag. It installs nipoppy-pipeline-tools from the commit it was
+# called at, so only the ref in `uses:` needs updating, e.g. by Dependabot:
 #
 #   on:
 #     push:
@@ -10,8 +11,6 @@
 #   jobs:
 #     publish:
 #       uses: nipoppy/pipeline-tools/.github/workflows/publish.yml@vX.Y.Z
-#       with:
-#         pipeline-tools-version: X.Y.Z
 #       secrets:
 #         zenodo-token: ${{ secrets.ZENODO_TOKEN }}
 #
@@ -54,9 +53,9 @@ on:
         type: string
         default: ""
       pipeline-tools-version:
-        description: nipoppy-pipeline-tools release on PyPI.
+        description: "nipoppy-pipeline-tools release on PyPI, or a full commit SHA of nipoppy/pipeline-tools. Default: the commit this workflow was called at."
         type: string
-        required: true
+        default: ""
       environment:
         description: "Name of the environment that holds the Zenodo token secret. Default: zenodo-admin."
         type: string
@@ -87,7 +86,8 @@ jobs:
         env:
           PIPELINE: ${{ inputs.pipeline }}
           ZENODO_ID: ${{ inputs.zenodo-id }}
-          VERSION: ${{ inputs.pipeline-tools-version }}
+          VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          REPO: ${{ job.workflow_repository }}
           REF: ${{ github.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           EVENT: ${{ github.event_name }}
@@ -96,8 +96,9 @@ jobs:
           fail() { echo "::error::$*"; exit 1; }
           [[ $REF == "refs/heads/$DEFAULT_BRANCH" ]] ||
             fail "publishing runs only on the default branch ($DEFAULT_BRANCH), not $REF"
-          [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ ]] ||
+          [[ $VERSION =~ ^[0-9]+(\.[0-9]+)*((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?$ || $VERSION =~ ^[0-9a-f]{40}$ ]] ||
             fail "invalid pipeline-tools-version: $VERSION"
+          [[ $REPO =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "invalid workflow repository: $REPO"
           if [[ -z $PIPELINE ]]; then
             [[ -z $ZENODO_ID ]] || fail "zenodo-id needs pipeline"
             [[ $EVENT == push ]] ||
@@ -122,8 +123,15 @@ jobs:
 
       - name: Install nipoppy-pipeline-tools
         env:
-          VERSION: ${{ inputs.pipeline-tools-version }}
-        run: python -m pip install "nipoppy-pipeline-tools==$VERSION"
+          VERSION: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
+          REPO: ${{ job.workflow_repository }}
+        run: |
+          set -euo pipefail
+          if [[ $VERSION =~ ^[0-9a-f]{40}$ ]]; then
+            python -m pip install "nipoppy-pipeline-tools @ git+https://github.com/$REPO@$VERSION"
+          else
+            python -m pip install "nipoppy-pipeline-tools==$VERSION"
+          fi
 
       - name: Validate and publish
         env:

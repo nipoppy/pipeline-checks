@@ -13,9 +13,9 @@
 #     validate:
 #       uses: nipoppy/pipeline-tools/.github/workflows/validate.yml@vX.Y.Z
 #       permissions: {contents: read, pull-requests: write}
-#       with:
-#         pipeline-tools-ref: vX.Y.Z
-#         pipeline-tools-version: X.Y.Z
+#
+# It installs nipoppy-pipeline-tools from the commit it was called at, so only
+# the ref in `uses:` needs updating, e.g. by Dependabot.
 #
 # The repo's files are read as data; the simulation tier renders commands and
 # runs no container.
@@ -24,14 +24,10 @@ name: validate
 on:
   workflow_call:
     inputs:
-      pipeline-tools-ref:
-        description: Tag or commit SHA of nipoppy/pipeline-tools to take the action from; use the same ref as in `uses:`.
-        type: string
-        required: true
       pipeline-tools-version:
-        description: nipoppy-pipeline-tools release on PyPI, or a full commit SHA of nipoppy/pipeline-tools.
+        description: "nipoppy-pipeline-tools release on PyPI, or a full commit SHA of nipoppy/pipeline-tools. Default: the commit this workflow was called at."
         type: string
-        required: true
+        default: ""
       nipoppy-version:
         description: "Nipoppy to install: a release, \"main\", or a full commit SHA of nipoppy/nipoppy. Default: the version that comes with nipoppy-pipeline-tools."
         type: string
@@ -76,8 +72,9 @@ jobs:
       - name: Check out the pipeline-tools action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          repository: nipoppy/pipeline-tools
-          ref: ${{ inputs.pipeline-tools-ref }}
+          # The commit this workflow was called at.
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: _pipeline-tools-action
           persist-credentials: false
 
@@ -88,7 +85,7 @@ jobs:
         id: checks
         uses: ./_pipeline-tools-action  # zizmor: ignore[self-repository]
         with:
-          version: ${{ inputs.pipeline-tools-version }}
+          version: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
           nipoppy-version: ${{ inputs.nipoppy-version }}
           tiers: ${{ inputs.tiers }}
           config-dir: ${{ inputs.config-dir }}
@@ -148,8 +145,9 @@ jobs:
       - name: Check out the pipeline-tools action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          repository: nipoppy/pipeline-tools
-          ref: ${{ inputs.pipeline-tools-ref }}
+          # The commit this workflow was called at.
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: _pipeline-tools-action
           persist-credentials: false
 
@@ -159,7 +157,7 @@ jobs:
       - name: Run the compatibility tier
         uses: ./_pipeline-tools-action  # zizmor: ignore[self-repository]
         with:
-          version: ${{ inputs.pipeline-tools-version }}
+          version: ${{ inputs.pipeline-tools-version || job.workflow_sha }}
           nipoppy-version: ${{ inputs.upcoming-nipoppy-version }}
           tiers: compatibility
           config-dir: ${{ inputs.config-dir }}
