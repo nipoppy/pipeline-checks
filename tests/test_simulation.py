@@ -116,7 +116,7 @@ class TestImageDigest:
         monkeypatch.setattr(registry, "resolve_digest", offline)
         bundle = make_bundle(repo)
         result = run_tier(Tier.SIMULATION, bundle, make_ctx(tmp_path, [bundle]))
-        assert result.status == TierStatus.PASSED
+        assert result.status == TierStatus.PASSED, result.findings
         assert "offline" in result.skipped_checks["simulation/image-digest"]
 
     def test_no_container_nothing_to_resolve(self, repo, tmp_path, digests):

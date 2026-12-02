@@ -1,17 +1,14 @@
 """Install a bundle in a temporary Nipoppy study and simulate each of its steps.
 
-Nipoppy's own workflows do the work: ``InitWorkflow`` creates the study,
-``PipelineInstallWorkflow`` installs the bundle and its processing dependencies,
-and the BIDSification, processing and extraction runners render each step with
-``simulate=True``. No container runs and nothing is pulled.
+Nipoppy's CLI creates the study and installs the bundle and its processing
+dependencies. Nipoppy's BIDSification, processing and extraction runners then
+render each step with ``simulate=True``. No container runs and nothing is pulled.
 """
 
 from __future__ import annotations
 
 import logging
-import shutil
 import subprocess
-import sys
 import warnings
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
@@ -22,16 +19,21 @@ from unittest import mock
 from nipoppy.config.main import Config
 from nipoppy.container import ContainerHandler
 from nipoppy.env import PipelineTypeEnum
+from nipoppy.layout import DatasetLayout
 from nipoppy.tabular.manifest import Manifest
 from nipoppy.utils.utils import load_json
 from nipoppy.workflows.bids_conversion import BIDSificationRunner
-from nipoppy.workflows.dataset_init import InitWorkflow
 from nipoppy.workflows.extractor import ExtractionRunner
-from nipoppy.workflows.pipeline_store.install import PipelineInstallWorkflow
 from nipoppy.workflows.processing_runner import ProcessingRunner
 from nipoppy.workflows.services.boutiques import run_bosh_simulate
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
+from nipoppy_pipeline_tools.nipoppy_cli import (
+    container_store,
+    executable,
+    init_study,
+    install_pipeline,
+)
 
 PARTICIPANT_ID = "01"
 SESSION_ID = "01"
@@ -163,9 +165,7 @@ def simulate_bundle(
         try:
             layout = _create_study(study_root)
             for source in sources:
-                PipelineInstallWorkflow(
-                    dpath_root=study_root, source=source, skip_container=True
-                ).run()
+                install_pipeline(study_root, source)
             result.missing_variables = set_variables(
                 layout.fpath_config, sources, variables_for
             )
@@ -206,9 +206,8 @@ def _dependency_paths(
 
 def _create_study(study_root: Path):
     # Not the user's ~/.nipoppy config, so the rendered commands don't depend on it.
-    workflow = InitWorkflow(dpath_root=study_root, default_config=True)
-    workflow.run()
-    layout = workflow.study.layout
+    init_study(study_root)
+    layout = DatasetLayout(dpath_root=study_root)
     Manifest().add_or_update_records(
         {
             Manifest.col_participant_id: PARTICIPANT_ID,
@@ -349,14 +348,6 @@ def _capturing_run_command(result: StepResult):
     return run_command
 
 
-def executable(name: str) -> str:
-    """Find ``name`` on PATH or next to the Python interpreter."""
-    if shutil.which(name):
-        return name
-    candidate = Path(sys.executable).parent / name
-    return str(candidate) if candidate.exists() else name
-
-
 def _generated_command(stdout: str) -> str:
     _, header, after = stdout.partition(GENERATED_COMMAND_HEADER)
     return (after if header else stdout).strip()
@@ -365,13 +356,14 @@ def _generated_command(stdout: str) -> str:
 def _touch_container(runner, study_root: Path) -> None:
     """Create an empty container image file so the runner finds the image.
 
-    Only inside the study, so nothing outside it is written.
+    Only inside the study or its container store, so nothing else is written.
     """
     fpath = runner.pipeline_config.CONTAINER_INFO.FILE
     if fpath is None:
         return
     fpath = Path(fpath).resolve()
-    if fpath.is_relative_to(study_root.resolve()) and not fpath.exists():
+    allowed = (study_root.resolve(), container_store(study_root).resolve())
+    if any(fpath.is_relative_to(root) for root in allowed) and not fpath.exists():
         fpath.parent.mkdir(parents=True, exist_ok=True)
         fpath.touch()
 

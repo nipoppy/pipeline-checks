@@ -14,8 +14,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import click
-from nipoppy.exceptions import TerminatedByUserError
-from nipoppy.workflows.pipeline_store.upload import PipelineUploadWorkflow
 
 from nipoppy_pipeline_tools import __version__
 from nipoppy_pipeline_tools.bundle import (
@@ -33,6 +31,7 @@ from nipoppy_pipeline_tools.config import (
     load_config,
 )
 from nipoppy_pipeline_tools.findings import TIER_ORDER, PipelineReport, Report, Tier
+from nipoppy_pipeline_tools.nipoppy_cli import upload_pipeline
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZENODO_IDS_FILENAME, ZenodoIds
 from nipoppy_pipeline_tools.sync import (
     DEFAULT_MIRROR,
@@ -43,7 +42,6 @@ from nipoppy_pipeline_tools.sync import (
 )
 from nipoppy_pipeline_tools.tiers.base import CheckContext
 from nipoppy_pipeline_tools.tiers.runner import run_tier
-from nipoppy_pipeline_tools.zenodo import ZenodoClient
 
 EXIT_OK, EXIT_BLOCKING, EXIT_USAGE = 0, 1, 2
 TIER_NAMES = ", ".join(t.value for t in TIER_ORDER)
@@ -708,20 +706,8 @@ def publish(
     if not yes and not click.confirm("Upload now?"):
         raise click.Abort()
 
-    workflow = PipelineUploadWorkflow(
-        dpath_pipeline=selected.path,
-        zenodo_api=ZenodoClient(password_file=zenodo_token_file),
-        record_id=zenodo_id,
-        assume_yes=True,
-        community=community,
-    )
-    try:
-        workflow.run()
-    except TerminatedByUserError as error:
-        raise click.Abort() from error
-    except Exception as error:
-        raise SetupError(f"Upload failed: {error}") from error
-    click.echo(f"Record id: {workflow.record_id}")
+    if not upload_pipeline(selected.path, zenodo_token_file, zenodo_id, community):
+        raise SetupError("Upload failed; see Nipoppy's output above.")
 
 
 @main.command("pull")

@@ -267,16 +267,22 @@ class TestCleanTree:
 
 
 class FakeUpload:
-    """Stands in for PipelineUploadWorkflow."""
+    """Stands in for upload_pipeline; records each call's arguments."""
 
     calls = []
+    succeeds = True
 
-    def __init__(self, **kwargs):
-        self.kwargs = kwargs
-        self.record_id = kwargs["record_id"] or "42"
-
-    def run(self):
-        self.calls.append(self.kwargs)
+    @classmethod
+    def upload(cls, pipeline_dir, password_file, zenodo_id=None, community=False):
+        cls.calls.append(
+            {
+                "pipeline_dir": pipeline_dir,
+                "password_file": password_file,
+                "zenodo_id": zenodo_id,
+                "community": community,
+            }
+        )
+        return cls.succeeds
 
 
 @pytest.fixture
@@ -286,6 +292,7 @@ def publish(repo, tmp_path, monkeypatch):
     Static and simulation are faked with the statuses in ``publish.statuses``.
     """
     FakeUpload.calls = []
+    FakeUpload.succeeds = True
     statuses = {Tier.STATIC: TierStatus.PASSED, Tier.SIMULATION: TierStatus.PASSED}
     real_run_tier = cli.run_tier
 
@@ -296,13 +303,8 @@ def publish(repo, tmp_path, monkeypatch):
         ctx.prior_results[tier] = result
         return result
 
-    class FakeClient:
-        def __init__(self, password_file=None):
-            self.password_file = password_file
-
     monkeypatch.setattr(cli, "run_tier", fake_run_tier)
-    monkeypatch.setattr(cli, "PipelineUploadWorkflow", FakeUpload)
-    monkeypatch.setattr(cli, "ZenodoClient", FakeClient)
+    monkeypatch.setattr(cli, "upload_pipeline", FakeUpload.upload)
     token = tmp_path / "token"
     token.write_text("secret")
     mirror = tmp_path / "mirror"
@@ -363,18 +365,23 @@ class TestPublish:
     def test_uploads_after_confirmation(self, publish):
         result = publish("--zenodo-id", "7", "--community", input="y\n")
         assert result.exit_code == 0, result.output
-        assert "Record id: 7" in result.output
         (call,) = FakeUpload.calls
-        assert call["record_id"] == "7"
+        assert call["zenodo_id"] == "7"
         assert call["community"] is True
-        assert call["assume_yes"] is True
-        assert str(call["dpath_pipeline"]).endswith(BUNDLE_PATH)
-        assert call["zenodo_api"].password_file.name == "token"
+        assert str(call["pipeline_dir"]).endswith(BUNDLE_PATH)
+        assert call["password_file"].name == "token"
 
-    def test_prints_new_record_id(self, publish):
+    def test_new_record(self, publish):
         result = publish("--yes")
         assert result.exit_code == 0, result.output
-        assert "Record id: 42" in result.output
+        (call,) = FakeUpload.calls
+        assert call["zenodo_id"] is None
+
+    def test_failed_upload(self, publish):
+        FakeUpload.succeeds = False
+        result = publish("--yes")
+        assert result.exit_code == 2
+        assert "Upload failed" in result.output
 
     def test_declined(self, publish):
         result = publish(input="n\n")
@@ -446,7 +453,7 @@ class TestPublish:
         assert result.exit_code == 0, result.output
         assert "new version of Zenodo record 1" in result.output
         (call,) = FakeUpload.calls
-        assert call["record_id"] == "1"
+        assert call["zenodo_id"] == "1"
 
     @pytest.mark.parametrize("zenodo_id", ["1", "5", "zenodo.5"])
     def test_zenodo_id_matches_zenodo_ids(self, publish, repo, monkeypatch, zenodo_id):
@@ -457,7 +464,7 @@ class TestPublish:
         result = publish("--yes", "--zenodo-id", zenodo_id)
         assert result.exit_code == 0, result.output
         (call,) = FakeUpload.calls
-        assert call["record_id"] == zenodo_id
+        assert call["zenodo_id"] == zenodo_id
 
     def test_refuses_zenodo_id_not_in_zenodo_ids(self, publish, repo):
         write_ids(repo)
@@ -478,7 +485,7 @@ class TestPublish:
         result = publish("--yes", "--new-record")
         assert result.exit_code == 0, result.output
         (call,) = FakeUpload.calls
-        assert call["record_id"] is None
+        assert call["zenodo_id"] is None
 
     def test_zenodo_id_skips_mirror(self, publish):
         write_index(publish.mirror, [index_entry()])

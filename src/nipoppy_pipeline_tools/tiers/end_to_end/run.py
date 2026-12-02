@@ -23,17 +23,22 @@ from pathlib import Path
 from typing import Any
 
 from nipoppy.env import PipelineTypeEnum
+from nipoppy.layout import DatasetLayout
 from nipoppy.tabular.processing_status import ProcessingStatusTable
 from nipoppy.utils.utils import load_json
-from nipoppy.workflows.dataset_init import InitWorkflow
-from nipoppy.workflows.pipeline_store.install import PipelineInstallWorkflow
 from nipoppy.workflows.processing_runner import ProcessingRunner
 
 from nipoppy_pipeline_tools.bundle import CONFIG_FILENAME, Bundle
 from nipoppy_pipeline_tools.config import EndToEndSetup
+from nipoppy_pipeline_tools.nipoppy_cli import (
+    LAYOUT_ARGS,
+    executable,
+    init_study,
+    install_pipeline,
+    nipoppy_env,
+)
 from nipoppy_pipeline_tools.tiers.simulation.study import (
     describe,
-    executable,
     quiet_nipoppy,
     set_variables,
 )
@@ -46,9 +51,6 @@ TERMINATE_GRACE_SECONDS = 30
 POLL_SECONDS = 0.2
 TIMEOUT_EXIT_CODE = 124
 STATUS_SUCCESS = ProcessingStatusTable.status_success
-# Keeps Nipoppy's console output from being wrapped, which could split text
-# such as ``[[NAME]]`` across lines.
-LOG_COLUMNS = "10000"
 
 _HPC_TIME = re.compile(r"^(?:(?P<days>\d+)-)?(?P<rest>\d+(?::\d+){0,2})$")
 
@@ -147,7 +149,7 @@ def run_logged(args: list[str], log: Path, timeout_seconds: float) -> ProcessRun
     Peak memory is the child's own ``ru_maxrss`` from ``wait4``.
     """
     log.parent.mkdir(parents=True, exist_ok=True)
-    env = {**os.environ, "COLUMNS": LOG_COLUMNS, "NO_COLOR": "1"}
+    env = nipoppy_env()
     start = time.monotonic()
     timed_out = False
     with log.open("wb") as handle:
@@ -213,6 +215,7 @@ def nipoppy_args(
         bundle.pipeline_version,
         "--pipeline-step",
         step,
+        *LAYOUT_ARGS,
         *extra,
     ]
 
@@ -237,22 +240,17 @@ def create_study(
 
     An existing ``study_root`` is replaced. ``bids`` is a symlink to
     ``dataset_root`` and the installed ``config.json`` gets ``sif`` as its
-    container file. Raises whatever Nipoppy raises.
+    container file. Raises NipoppyCLIError if Nipoppy can't create the study or
+    install the bundle.
     """
     if study_root.is_symlink() or study_root.is_file():
         study_root.unlink()
     elif study_root.exists():
         shutil.rmtree(study_root)
+    init_study(study_root, "--bids-source", str(dataset_root))
+    install_pipeline(study_root, bundle.path)
+    layout = DatasetLayout(dpath_root=study_root)
     with quiet_nipoppy():
-        # Not the runner user's ~/.nipoppy config, so runs don't depend on it.
-        init = InitWorkflow(
-            dpath_root=study_root, bids_source=dataset_root, default_config=True
-        )
-        init.run()
-        layout = init.study.layout
-        PipelineInstallWorkflow(
-            dpath_root=study_root, source=bundle.path, skip_container=True
-        ).run()
         set_variables(layout.fpath_config, [bundle.path], lambda *_: variables)
         bundle_dir = layout.get_dpath_pipeline_bundle(
             PipelineTypeEnum.PROCESSING, bundle.pipeline_name, bundle.pipeline_version
