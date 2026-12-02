@@ -1,10 +1,10 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
 
 [project]
 name = "nipoppy-pipeline-tools"
-version = "0.0.1"
+dynamic = ["version"]
 description = "Tools for Nipoppy pipeline config repos: validate, publish and pull pipeline bundles"
 readme = "README.md"
 license = "MIT"
@@ -24,8 +24,15 @@ dev = ["prek", {include-group = "test"}]
 [project.scripts]
 nipoppy-pipeline-tools = "nipoppy_pipeline_tools.cli:main"
 
+[tool.hatch.version]
+source = "vcs"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/nipoppy_pipeline_tools"]
+
+[tool.uv]
+# Rebuild the package when a commit or tag changes its version.
+cache-keys = [{ file = "pyproject.toml" }, { git = { commit = true, tags = true } }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
