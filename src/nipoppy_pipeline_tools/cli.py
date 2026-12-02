@@ -960,3 +960,68 @@ def pull_command(
     click.echo(summary)
     if summary_path:
         summary_path.write_text(summary)
+
+
+@main.command("request-inclusion")
+@click.argument("record_id")
+@click.option(
+    "--zenodo-token-file",
+    type=click.Path(dir_okay=False, exists=True, path_type=Path),
+    required=True,
+    help="File containing your Zenodo personal access token.",
+)
+@click.option(
+    "--community",
+    "community_ids",
+    multiple=True,
+    show_default="the communities in setup.yml",
+    help="Id of a Zenodo community to ask: its UUID, the id in "
+    "https://zenodo.org/api/communities/<name>. Repeat for several.",
+)
+@click.option(
+    "--repo-root",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=".",
+    help="Repo root, for setup.yml.",
+)
+@click.option(
+    "--config-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    show_default=f"<repo root>/{CONFIG_DIRNAME}",
+    help="Directory with setup.yml.",
+)
+def request_inclusion_command(
+    record_id: str,
+    zenodo_token_file: Path,
+    community_ids: tuple[str, ...],
+    repo_root: Path,
+    config_dir: Path | None,
+) -> None:
+    """Ask Zenodo communities to include record RECORD_ID.
+
+    For records published without publish's inclusion requests, e.g. before
+    the community was added to setup.yml. A community that already includes
+    the record, or already has a request for it, is skipped.
+
+    \b
+    Exit codes:
+      0  requested
+      2  invalid input, or a request failed
+    """
+    if not record_id.isdigit():
+        raise SetupError(f"Invalid Zenodo record id: {record_id}")
+    if not community_ids:
+        try:
+            config = load_config(config_dir or repo_root / CONFIG_DIRNAME)
+        except (ValueError, FileNotFoundError) as error:
+            raise SetupError(str(error)) from None
+        community_ids = tuple(config.setup.communities)
+        if not community_ids:
+            raise SetupError("Give --community, or list communities in setup.yml.")
+    try:
+        request_inclusion(record_id, list(community_ids), zenodo_token_file)
+    except ValueError as error:
+        raise SetupError(str(error)) from None
+    except (ZenodoAPIError, httpx.HTTPError) as error:
+        raise SetupError(f"Community inclusion request failed: {error}") from None
+    click.echo(f"Requested inclusion of Zenodo record {record_id}.")

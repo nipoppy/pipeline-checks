@@ -9,7 +9,7 @@ import pytest
 from click.testing import CliRunner
 from nipoppy.zenodo_api import ZenodoAPIError
 
-from nipoppy_pipeline_tools import cli
+from nipoppy_pipeline_tools import cli, zenodo
 from nipoppy_pipeline_tools.bundle import Bundle, bundle_files
 from nipoppy_pipeline_tools.catalog import CHECK_CATALOG
 from nipoppy_pipeline_tools.config import ChecksConfig, Policy, Setup
@@ -676,3 +676,67 @@ class TestCommunities:
     def test_setup_rejects_names(self, community):
         with pytest.raises(ValueError, match="isn't a Zenodo community id"):
             Setup(communities=[community])
+
+
+class TestRequestInclusionCommand:
+    @pytest.fixture
+    def run(self, repo, tmp_path, monkeypatch):
+        token = tmp_path / "token"
+        token.write_text("secret")
+        requests = []
+
+        def request(record_id, community_ids, token_file):
+            for community_id in community_ids:
+                zenodo.check_community_id(community_id)
+            requests.append((record_id, community_ids))
+
+        monkeypatch.setattr(cli, "request_inclusion", request)
+
+        def invoke(*args):
+            return CliRunner().invoke(
+                cli.main,
+                [
+                    "request-inclusion",
+                    *args,
+                    "--zenodo-token-file",
+                    str(token),
+                    "--repo-root",
+                    str(repo),
+                ],
+            )
+
+        invoke.requests = requests
+        return invoke
+
+    def test_communities_from_setup(self, run, inclusions):
+        # inclusions writes setup.yml and replaces run's request recorder.
+        result = run("12")
+        assert result.exit_code == 0, result.output
+        assert inclusions == [("12", [COMMUNITY])]
+
+    def test_community_option(self, run):
+        other = "00000000-0000-4000-8000-000000000000"
+        assert run("12", "--community", other).exit_code == 0
+        assert run.requests == [("12", [other])]
+
+    @pytest.mark.parametrize(
+        "args",
+        [
+            ["12"],
+            ["zenodo.12", "--community", COMMUNITY],
+            ["12", "--community", "lab"],
+        ],
+    )
+    def test_invalid(self, run, args):
+        result = run(*args)
+        assert result.exit_code == cli.EXIT_USAGE, result.output
+        assert run.requests == []
+
+    def test_request_fails(self, run, monkeypatch):
+        def fail(*args):
+            raise ZenodoAPIError("not allowed")
+
+        monkeypatch.setattr(cli, "request_inclusion", fail)
+        result = run("12", "--community", COMMUNITY)
+        assert result.exit_code == cli.EXIT_USAGE
+        assert "not allowed" in result.output

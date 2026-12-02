@@ -56,6 +56,7 @@ A `--zenodo-id` that doesn't match the pipeline's entry in `zenodo_ids.json` is 
 Without a Zenodo id, publishing is refused if the [mirror](#pull-update-pipelines-from-zenodo) shows that Zenodo already has this pipeline version; `--new-record` creates a separate record anyway.
 If `--community` is passed, an inclusion request for the Nipoppy Zenodo community will be made.
 For a new record, an inclusion request is also made for each community listed under `communities` in `setup.yml`, by community id.
+For a record that is already published, `nipoppy-pipeline-tools request-inclusion <RECORD_ID> --zenodo-token-file <ZENODO_TOKEN_FILE> [--community <ID>]` makes the requests; without `--community`, it uses `setup.yml`.
 
 ```console
 nipoppy-pipeline-tools publish --changed-since <GIT_REF> --zenodo-token-file <ZENODO_TOKEN_FILE>
