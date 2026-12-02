@@ -20,6 +20,7 @@ MD5 checksums with the record.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -62,10 +63,16 @@ class ZenodoIds(BaseModel):
         return cls.model_validate(data)
 
     def write(self, path: str | Path) -> None:
-        """Write to ``path`` with sorted keys, so diffs stay small."""
+        """Write to ``path`` with sorted keys, so diffs stay small.
+
+        Keeps the indentation of an existing file, so that a repo's JSON
+        formatter doesn't change it back; a new file is indented by 2 spaces.
+        """
+        path = Path(path)
         data = self.model_dump()
         data["concepts"] = dict(sorted(data["concepts"].items()))
-        Path(path).write_text(json.dumps(data, indent=2) + "\n")
+        indent = _indentation(path.read_text()) if path.exists() else None
+        path.write_text(json.dumps(data, indent=indent or 2) + "\n")
 
     def by_path(self, path: str) -> tuple[str, ZenodoIdEntry] | None:
         """Return the concept id and entry for bundle ``path``, if any."""
@@ -73,3 +80,9 @@ class ZenodoIds(BaseModel):
             if entry.path == path:
                 return concept_id, entry
         return None
+
+
+def _indentation(text: str) -> str | None:
+    """Return the indentation of the first indented line of ``text``, if any."""
+    match = re.search(r"^([ \t]+)\S", text, re.MULTILINE)
+    return match.group(1) if match else None

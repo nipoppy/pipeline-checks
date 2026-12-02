@@ -179,7 +179,7 @@ index.json               # our own index of concepts and their latest versions
 
 ## Zenodo ids in authoring repos
 
-`zenodo_ids.json` maps concept ids to `{path, record_id}` and has a `schema_version`. Reading refuses another major version. `index.json` in the mirror uses the same version check; its entries call the pipeline's `SCHEMA_VERSION` `config_schema_version`.
+`zenodo_ids.json` maps concept ids to `{path, record_id}` and has a `schema_version`. It is written with sorted concept ids and the indentation the existing file uses (2 spaces for a new file), so a repo's JSON formatter can keep its own style. Reading refuses another major version. `index.json` in the mirror uses the same version check; its entries call the pipeline's `SCHEMA_VERSION` `config_schema_version`.
 
 ## End-to-end runtime on the VM
 

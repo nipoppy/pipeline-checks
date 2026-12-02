@@ -471,6 +471,16 @@ class TestZenodoIds:
         assert loaded.by_path("pipelines/b")[0] == "2"
         assert ZenodoIds.read(tmp_path / "missing.json").concepts == {}
 
+    @pytest.mark.parametrize("existing,indent", [(None, "  "), ("    ", "    ")])
+    def test_zenodo_ids_keeps_indentation(self, tmp_path, existing, indent):
+        path = tmp_path / "zenodo_ids.json"
+        if existing is not None:
+            path.write_text(json.dumps(ZenodoIds().model_dump(), indent=existing))
+        ZenodoIds(
+            concepts={"1": ZenodoIdEntry(path="pipelines/a", record_id="1")}
+        ).write(path)
+        assert path.read_text().splitlines()[1].startswith(f'{indent}"')
+
     def test_zenodo_ids_rejects_other_major_version(self, tmp_path):
         path = tmp_path / "zenodo_ids.json"
         path.write_text('{"schema_version": "2.0", "concepts": {}}')
