@@ -235,7 +235,8 @@ def simulation(bundle: Bundle, ctx: CheckContext) -> SimulationResult:
         raise SkipCheck("The pipeline couldn't be installed; see simulation/runs.")
     if loaded.steps and all(s.no_command for s in loaded.steps.values()):
         raise SkipTier(
-            "No step has a descriptor or invocation file; nothing to simulate."
+            "No step has a descriptor or invocation file; nothing to simulate.",
+            not_applicable=True,
         )
     steps = loaded.steps.values()
     ctx.extras["rendered_commands"] = {

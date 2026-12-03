@@ -313,6 +313,7 @@ class TestSimulationTier:
         result = run_tier(Tier.SIMULATION, bundle, make_ctx(tmp_path, [bundle]))
         assert result.status == TierStatus.SKIPPED
         assert "nothing to simulate" in result.skipped_reason
+        assert result.not_applicable
 
 
 def mock_registry(manifest_status=200, digest=DIGEST):

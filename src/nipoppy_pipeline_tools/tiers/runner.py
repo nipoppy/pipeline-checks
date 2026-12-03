@@ -111,6 +111,7 @@ def run_tier(tier: Tier, bundle: Bundle, ctx: CheckContext) -> TierResult:
             _check_returned(reported, spec.check_id)
         except SkipTier as skip:
             result.skipped_reason = skip.reason
+            result.not_applicable = skip.not_applicable
             break
         except SkipCheck as skip:
             result.skipped_checks[spec.check_id] = skip.reason

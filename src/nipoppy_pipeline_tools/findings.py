@@ -14,7 +14,7 @@ from nipoppy_pipeline_tools.schemas.versioning import require_major_version
 # Version of the JSON report format. Readers refuse another major version and
 # ignore unknown fields within the same major version. New tier, status or
 # severity values need a new major version, because older readers reject them.
-REPORT_SCHEMA_VERSION = "2.0"
+REPORT_SCHEMA_VERSION = "2.1"
 
 # Check id for a check that crashed. It always blocks and can't be overridden or
 # exempted.
@@ -110,14 +110,17 @@ class TierResult:
     """Findings of one tier for one bundle.
 
     ``checks_run`` lists the checks that ran to completion. ``skipped_checks`` maps
-    checks that skipped themselves to the reason. ``extras`` holds tier outputs;
-    their keys are defined by ``SimulationExtras`` and ``EndToEndExtras``.
+    checks that skipped themselves to the reason. ``not_applicable`` is True if
+    the tier was skipped because the bundle has nothing for it to check.
+    ``extras`` holds tier outputs; their keys are defined by ``SimulationExtras``
+    and ``EndToEndExtras``.
     """
 
     tier: Tier
     status: TierStatus
     findings: list[Finding] = field(default_factory=list)
     skipped_reason: str | None = None
+    not_applicable: bool = False
     checks_run: list[str] = field(default_factory=list)
     skipped_checks: dict[str, str] = field(default_factory=dict)
     extras: dict[str, Any] = field(default_factory=dict)

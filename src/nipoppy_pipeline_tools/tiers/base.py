@@ -28,12 +28,15 @@ from nipoppy_pipeline_tools.findings import (
 class SkipTier(Exception):
     """Raised by a check when a precondition of the whole tier isn't met.
 
-    The remaining checks of the tier don't run and the tier is SKIPPED.
+    The remaining checks of the tier don't run and the tier is SKIPPED. Set
+    ``not_applicable`` if the bundle has nothing for the tier to check, e.g. no
+    step to simulate; such a skip satisfies ``required_tiers``.
     """
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, not_applicable: bool = False):
         super().__init__(reason)
         self.reason = reason
+        self.not_applicable = not_applicable
 
 
 class SkipCheck(Exception):
