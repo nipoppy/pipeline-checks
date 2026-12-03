@@ -88,7 +88,7 @@ def check_required_tiers(bundle: Bundle, ctx: CheckContext) -> list[Finding]:
             outcome = "didn't run"
         elif result.status == TierStatus.FAILED:
             outcome = "failed"
-        elif result.status == TierStatus.SKIPPED:
+        elif result.status == TierStatus.SKIPPED and not result.not_applicable:
             outcome = "was skipped"
         else:
             continue

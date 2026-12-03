@@ -28,7 +28,7 @@ They run in this order, whatever order `--tiers` gives:
 | `publication` | Checks right before `nipoppy pipeline upload` |
 | `compatibility` | Nipoppy validation warnings (e.g. deprecations) and deprecation rules, with whichever Nipoppy is installed; CI also runs it against upcoming Nipoppy. Report only |
 
-A tier is SKIPPED, never PASSED, when it has no registered checks or a check raises `SkipTier` (a precondition of the whole tier isn't met). A check that can't run on one pipeline raises `SkipCheck`; the other checks still run and the result lists it under `skipped_checks`. Only PASSED counts as passing. The `compatibility` tier is report only: its result never changes the exit code.
+A tier is SKIPPED, never PASSED, when it has no registered checks or a check raises `SkipTier` (a precondition of the whole tier isn't met); the result's `not_applicable` is true if the pipeline has nothing for the tier to check, e.g. the simulation tier for a pipeline whose steps have no descriptor or invocation. A check that can't run on one pipeline raises `SkipCheck`; the other checks still run and the result lists it under `skipped_checks`. Only PASSED counts as passing. The `compatibility` tier is report only: its result never changes the exit code.
 
 The end-to-end tier runs a container only if every `static/safety/*` check ran in the static tier and none failed. The static tier runs first if it wasn't requested, and its result is included in the report.
 
@@ -133,7 +133,7 @@ The tier checks right before the upload, against `CheckContext.validated_report`
 | Check | Passes when |
 | --- | --- |
 | `publication/unchanged-files` | `bundle_files` of the pipeline equals the `files` map of the validated report for the same pipeline path |
-| `publication/required-tiers` | every tier in `required_tiers` of `policy.yml` (default `static`, `simulation`; `end-to-end` is also allowed) has status PASSED in the validated report; SKIPPED or missing doesn't count |
+| `publication/required-tiers` | every tier in `required_tiers` of `policy.yml` (default `static`, `simulation`; `end-to-end` is also allowed) has status PASSED in the validated report, or SKIPPED with `not_applicable`; any other skip, or a missing tier, doesn't count |
 | `publication/latest-base` | the record id for the pipeline in `zenodo_ids.json` is the latest Zenodo version (`get_latest_version_id`); no entry means a new record; an unreachable Zenodo fails it |
 | `publication/clean-tree` | the pipeline has no uncommitted or untracked files and HEAD is on the default branch; off with `--no-clean-tree-check` |
 

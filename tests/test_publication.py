@@ -168,6 +168,14 @@ class TestRequiredTiers:
         findings = run(self.check_id, bundle, make_ctx(repo, bundle, report))
         assert [f.subject for f in findings] == ["simulation"]
 
+    def test_nothing_to_check(self, repo, bundle):
+        report = make_report(bundle)
+        [entry] = report.pipelines
+        entry.tiers["simulation"] = TierResult(
+            Tier.SIMULATION, TierStatus.SKIPPED, not_applicable=True
+        )
+        assert run(self.check_id, bundle, make_ctx(repo, bundle, report)) == []
+
     def test_missing_tier(self, repo, bundle):
         report = make_report(bundle, {Tier.STATIC: "passed"})
         findings = run(self.check_id, bundle, make_ctx(repo, bundle, report))
