@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import urllib.error
 import urllib.request
@@ -54,6 +55,18 @@ class Mirror:
     def __init__(self, location: str):
         self.location = location.rstrip("/")
         self.is_url = self.location.startswith(("http://", "https://"))
+
+    def markdown_link(self) -> str:
+        """Return a Markdown link to the mirror's repo, or its location."""
+        # Raw files of a GitHub repo: https://raw.githubusercontent.com/<owner>/<repo>/<ref>
+        match = re.fullmatch(
+            r"https://raw\.githubusercontent\.com/([\w.-]+)/([\w.-]+)/.+",
+            self.location,
+        )
+        if match:
+            owner, repo = match.groups()
+            return f"the [{owner}/{repo}](https://github.com/{owner}/{repo}) repo"
+        return f"the mirror at `{self.location}`"
 
     def read_bytes(self, relative: str) -> bytes:
         """Return the contents of ``relative``. Raises SyncError if unreadable."""
@@ -96,8 +109,8 @@ class SyncResult:
         """Whether ``zenodo_ids.json`` or any bundle changes."""
         return bool(self.updated or self.added)
 
-    def to_markdown(self, dry_run: bool = False) -> str:
-        """Return a summary for a pull request body."""
+    def to_markdown(self, dry_run: bool = False, mirror: Mirror | None = None) -> str:
+        """Return a summary for a pull request body, naming ``mirror`` if given."""
         sections = [
             ("Updated to a newer Zenodo version", self.updated),
             ("Added to zenodo_ids.json (published by maintainers)", self.added),
@@ -109,7 +122,13 @@ class SyncResult:
             ("Local changes not published (nothing changed)", self.unpublished),
             ("Not linked to a Zenodo record (nothing changed)", self.unlinked),
         ]
-        lines = ["# Pull from the mirror" + (" (dry run)" if dry_run else ""), ""]
+        lines = ["# Update `zenodo_ids.json`" + (" (dry run)" if dry_run else ""), ""]
+        if mirror is not None:
+            lines += [
+                f"Pulled from {mirror.markdown_link()}, a mirror of the Zenodo "
+                "pipeline store.",
+                "",
+            ]
         for title, items in sections:
             if items:
                 lines += [f"## {title}", "", *(f"- {item}" for item in items), ""]

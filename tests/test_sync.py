@@ -10,6 +10,7 @@ from click.testing import CliRunner
 
 from nipoppy_pipeline_tools.cli import main
 from nipoppy_pipeline_tools.schemas.zenodo_ids import ZenodoIds
+from nipoppy_pipeline_tools.sync import Mirror, SyncResult
 
 PATH = "pipelines/processing/tool-1.0.0"
 CONFIG = json.dumps({"NAME": "tool", "VERSION": "1.0.0", "PIPELINE_TYPE": "processing"})
@@ -112,6 +113,23 @@ def newer_mirror(mirror):
         [{"concept": "c1", "latest": "11", "files": V2, "record_ids": ["10", "11"]}],
     )
     return mirror
+
+
+class TestSummary:
+    def test_header_and_mirror(self, tmp_path, newer_mirror):
+        repo = _repo(tmp_path, V1, {"c1": {"path": PATH, "record_id": "10"}})
+        summary = _sync(repo, newer_mirror)
+        assert summary.startswith("# Update `zenodo_ids.json`\n")
+        assert f"Pulled from the mirror at `{newer_mirror}`" in summary
+        assert summary.index("Pulled from") < summary.index("## Updated")
+
+    def test_github_mirror_is_linked(self):
+        mirror = Mirror(
+            "https://raw.githubusercontent.com/nipoppy/pipeline-store-mirror/main"
+        )
+        text = SyncResult().to_markdown(mirror=mirror)
+        link = "https://github.com/nipoppy/pipeline-store-mirror"
+        assert f"the [nipoppy/pipeline-store-mirror]({link}) repo" in text
 
 
 class TestNewerVersion:

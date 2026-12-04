@@ -1072,18 +1072,19 @@ def pull_command(
       2  the mirror or zenodo_ids.json couldn't be read
     """
     _require_parent(summary_path, "--summary")
+    source = Mirror(mirror)
     try:
         config = load_config(repo_root / CONFIG_DIRNAME)
         result = pull_from_mirror(
             repo_root,
-            Mirror(mirror),
+            source,
             repo_root / zenodo_ids,
             config.setup.pipeline_globs,
             dry_run=dry_run,
         )
     except (SyncError, ValueError) as error:
         raise SetupError(str(error)) from None
-    summary = result.to_markdown(dry_run)
+    summary = result.to_markdown(dry_run, source)
     click.echo(summary)
     if summary_path:
         summary_path.write_text(summary)

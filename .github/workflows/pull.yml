@@ -174,7 +174,7 @@ jobs:
             gh pr edit "$number" --repo "$REPO" --body-file "$SUMMARY"
           else
             gh pr create --repo "$REPO" --head "$BRANCH" --base "$BASE" \
-              --title "Pull pipeline updates from the mirror" --body-file "$SUMMARY"
+              --title "[MAINT] Update zenodo_ids.json" --body-file "$SUMMARY"
             number=$(gh pr list --repo "$REPO" --head "$BRANCH" --base "$BASE" \
               --state open --json number --jq '.[0].number')
           fi
