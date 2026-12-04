@@ -61,7 +61,7 @@ configure_service() {
     cat >"/etc/systemd/system/$unit.d/pipeline-tools.conf" <<EOF
 # Managed by pipeline-tools infra/provision/install-runner.sh.
 [Unit]
-RequiresMountsFor=/srv/pipeline-tools /opt/pipeline-tools/licenses /opt/pipeline-tools/templateflow /opt/pipeline-tools/data /opt/pipeline-tools/containers
+RequiresMountsFor=/srv/nipoppy-pipelines-e2e-runner /opt/pipeline-tools/licenses /opt/pipeline-tools/templateflow /opt/pipeline-tools/data /opt/pipeline-tools/containers
 
 [Service]
 Restart=always

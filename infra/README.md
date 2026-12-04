@@ -26,7 +26,7 @@ Shell scripts rather than Ansible: there is one VM, the scripts can be re-run on
 | User | Runs | Can read | Can write |
 | --- | --- | --- | --- |
 | `e2e`, `e2e-<org>` (group `e2e-runners`), one per registration | The runner service and the workflow steps (`actions/checkout`, `upload-artifact`, `submit.sh`) | Its own runner directory and credentials | Its own runner directory and `_work/` |
-| `e2e-job` | `nipoppy-pipeline-tools`, Nipoppy, the Apptainer containers | The caches and license, read-only, under `/opt/pipeline-tools` | Only `/srv/pipeline-tools/jobs` |
+| `e2e-job` | `nipoppy-pipeline-tools`, Nipoppy, the Apptainer containers | The caches and license, read-only, under `/opt/pipeline-tools` | Only `/srv/nipoppy-pipelines-e2e-runner/jobs` |
 | `e2e-cache` | `cache-fetch.sh` (via sudo, arguments validated) | | The caches |
 
 How a job flows: `e2e.yml` checks out the repo as data, then `submit.sh` (runner user) takes the host-wide `flock` and pipes a tar of the checkout to `sudo -u e2e-job run-e2e.sh`. That script installs the pinned CLI from PyPI into a fresh venv and runs `check --tiers end-to-end`, then sends the report and logs back as a tar on stdout. The runner user and the job user share no files.
@@ -94,16 +94,16 @@ Do this once per org that runs the tier, starting with `nipoppy`. No GitHub admi
 
    For another org, use `--url https://github.com/<org> --name e2e-<org> --user e2e-<org>`.
 
-The runner gets the labels `self-hosted, Linux, X64, e2e` and the job hooks. It runs as `actions.runner.<org>.<name>.service`, restarts on failure and updates itself. To remove a runner, run `./config.sh remove --token <removal token>` as its user, in `/srv/pipeline-tools/runners/<name>`, and `./svc.sh uninstall` as root.
+The runner gets the labels `self-hosted, Linux, X64, e2e` and the job hooks. It runs as `actions.runner.<org>.<name>.service`, restarts on failure and updates itself. To remove a runner, run `./config.sh remove --token <removal token>` as its user, in `/srv/nipoppy-pipelines-e2e-runner/runners/<name>`, and `./svc.sh uninstall` as root.
 
 ## Caches
 
 | Job path (read-only) | Host path | Filled by | Pruned |
 | --- | --- | --- | --- |
-| `/opt/pipeline-tools/containers/<sha256>.sif` | `/srv/pipeline-tools/cache/containers` | `cache-fetch.sh image docker://…@sha256:…` | to `CONTAINERS_MAX_GB` |
-| `/opt/pipeline-tools/data/openneuro/<id>/<version>` | `/srv/pipeline-tools/cache/data` | `cache-fetch.sh openneuro <id> <version> <participant> [<session>]` | to `DATA_MAX_GB` |
-| `/opt/pipeline-tools/templateflow` | `/srv/pipeline-tools/cache/templateflow` | `cache-fetch.sh templateflow <name>`, plus `TEMPLATEFLOW_PREFETCH` at setup | never |
-| `/opt/pipeline-tools/licenses/freesurfer.txt` | `/srv/pipeline-tools/licenses` | an admin, by hand | never |
+| `/opt/pipeline-tools/containers/<sha256>.sif` | `/srv/nipoppy-pipelines-e2e-runner/cache/containers` | `cache-fetch.sh image docker://…@sha256:…` | to `CONTAINERS_MAX_GB` |
+| `/opt/pipeline-tools/data/openneuro/<id>/<version>` | `/srv/nipoppy-pipelines-e2e-runner/cache/data` | `cache-fetch.sh openneuro <id> <version> <participant> [<session>]` | to `DATA_MAX_GB` |
+| `/opt/pipeline-tools/templateflow` | `/srv/nipoppy-pipelines-e2e-runner/cache/templateflow` | `cache-fetch.sh templateflow <name>`, plus `TEMPLATEFLOW_PREFETCH` at setup | never |
+| `/opt/pipeline-tools/licenses/freesurfer.txt` | `/srv/nipoppy-pipelines-e2e-runner/licenses` | an admin, by hand | never |
 
 The CLI calls `$PIPELINE_TOOLS_CACHE_FETCH <kind> <args>`, which runs `cache-fetch.sh` as `e2e-cache`, and reads the printed path. Images must be pinned by digest and come from a registry in `/etc/pipeline-tools/registry-allowlist`. Every call refreshes the entry's "last used" time. The nightly prune (03:30, `journalctl -t pipeline-tools-prune`) works like this:
 
@@ -111,14 +111,14 @@ The CLI calls `$PIPELINE_TOOLS_CACHE_FETCH <kind> <args>`, which runs `cache-fet
 - It skips the night if a job is running.
 - It also kills leftover `e2e-job` processes.
 
-To clear a cache by hand, wait until no job runs and `rm -rf` the entries under `/srv/pipeline-tools/cache/...`.
+To clear a cache by hand, wait until no job runs and `rm -rf` the entries under `/srv/nipoppy-pipelines-e2e-runner/cache/...`.
 
 ## Rotating the FreeSurfer license
 
 It is the only secret, and it is never in GitHub. Only `e2e-job` and root can read it.
 
 ```console
-install -m 0640 -o root -g e2e-job /path/to/new/license.txt /srv/pipeline-tools/licenses/freesurfer.txt
+install -m 0640 -o root -g e2e-job /path/to/new/license.txt /srv/nipoppy-pipelines-e2e-runner/licenses/freesurfer.txt
 shred -u /path/to/new/license.txt
 sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh
 ```
@@ -133,7 +133,7 @@ sudo -u e2e-job /usr/local/lib/pipeline-tools/self-test.sh
   ```
 
   Then re-run `setup-host.sh`. It reinstalls the scripts and hooks and restarts the runner services.
-- **Rebuild the VM:** create a new instance from the same user data and attach the existing volume. The caches, license and runner registrations (`/srv/pipeline-tools/runners`) are on the volume. Re-run `install-runner.sh` with the same arguments: it only reinstalls the services. If the volume is lost, register again with new tokens and delete the old offline runners in the org settings.
+- **Rebuild the VM:** create a new instance from the same user data and attach the existing volume. The caches, license and runner registrations (`/srv/nipoppy-pipelines-e2e-runner/runners`) are on the volume. Re-run `install-runner.sh` with the same arguments: it only reinstalls the services. If the volume is lost, register again with new tokens and delete the old offline runners in the org settings.
 
 ## Heartbeat
 
@@ -148,12 +148,12 @@ This uses only the job's `GITHUB_TOKEN`, because listing org runners would need 
 
 | Symptom | Check |
 | --- | --- |
-| Runner offline | `systemctl status 'actions.runner.*'`, `journalctl -u 'actions.runner.*'`, runner logs in `/srv/pipeline-tools/runners/<name>/_diag/` |
+| Runner offline | `systemctl status 'actions.runner.*'`, `journalctl -u 'actions.runner.*'`, runner logs in `/srv/nipoppy-pipelines-e2e-runner/runners/<name>/_diag/` |
 | Job waits a long time | Another end-to-end job holds the lock: `lslocks \| grep pipeline-tools`. The wait counts towards the job's `timeout-minutes` |
 | `apptainer` fails with user-namespace errors | `sysctl kernel.apparmor_restrict_unprivileged_userns` and `/etc/apparmor.d/apptainer`, then re-run `setup-host.sh` |
 | `--network none` refused | The Apptainer version must allow it for unprivileged users. Run the self-test |
 | Image not allowed | Add the registry prefix to `/etc/pipeline-tools/registry-allowlist` once `policy.yml` allows it |
-| Disk full | `df -h /srv/pipeline-tools`, lower `*_MAX_GB` in `host.conf`, run `prune-caches.sh` as root |
+| Disk full | `df -h /srv/nipoppy-pipelines-e2e-runner`, lower `*_MAX_GB` in `host.conf`, run `prune-caches.sh` as root |
 | A job left files or processes behind | The next job, hook or nightly prune removes them. By hand: run `sudo -u e2e-job /usr/local/lib/pipeline-tools/job-cleanup.sh` while holding the lock (`flock /run/lock/pipeline-tools/e2e.lock …` as root) |
 | Hook logs | In the job log ("Set up runner" / "Complete runner" steps) |
 

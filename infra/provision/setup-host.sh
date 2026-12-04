@@ -4,7 +4,7 @@
 # the host scripts. Runner registration is separate (install-runner.sh).
 #
 # Usage: setup-host.sh [--volume DEVICE]
-#   --volume  block device for /srv/pipeline-tools (e.g. /dev/vdb). Formatted
+#   --volume  block device for /srv/nipoppy-pipelines-e2e-runner (e.g. /dev/vdb). Formatted
 #             as ext4 only if it has no filesystem yet.
 set -euo pipefail
 infra=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
@@ -12,7 +12,7 @@ infra=$(cd "${BASH_SOURCE[0]%/*}/.." && pwd)
 source "$infra/scripts/common.sh"
 require_user root
 
-VOLUME_MOUNT=/srv/pipeline-tools
+VOLUME_MOUNT=/srv/nipoppy-pipelines-e2e-runner
 LICENSES_SRC=$VOLUME_MOUNT/licenses
 
 volume=""
