@@ -33,6 +33,13 @@
 # check is off because CI starts from a fresh checkout; the job refuses to run
 # anywhere but the default branch.
 #
+# To keep zenodo_ids.json up to date, give a GitHub token: either "token", a
+# fine-grained personal access token, or a GitHub App ("app-client-id" and
+# "app-private-key"), with contents: write and pull requests: write, as for
+# pull.yml. After the uploads, the job sets each new version's record id in
+# zenodo_ids.json and opens a pull request from the branch
+# "pipeline-tools-publish-<run id>-<attempt>" with auto-merge on (squash).
+#
 # Which tiers must have passed is set by `required_tiers` in policy.yml
 # (default: static and simulation). This workflow doesn't run the end-to-end
 # tier, so if `required_tiers` includes end-to-end, the publication tier fails
@@ -62,10 +69,20 @@ on:
         description: "Request inclusion in the Nipoppy Zenodo community. Default: false."
         type: boolean
         default: false
+      app-client-id:
+        description: "Client ID of a GitHub App to update zenodo_ids.json with, instead of token. Default: none."
+        type: string
+        default: ""
     secrets:
       zenodo-token:
         description: Zenodo token of someone who can publish new versions of the records.
         required: true
+      token:
+        description: "Personal access token with contents and pull requests write access, to update zenodo_ids.json. Default: none; zenodo_ids.json isn't updated."
+        required: false
+      app-private-key:
+        description: Private key of the GitHub App. Needed with app-client-id.
+        required: false
 
 permissions:
   contents: read
@@ -81,6 +98,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - name: Check inputs and the branch
+        id: inputs
         env:
           PIPELINE: ${{ inputs.pipeline }}
           ZENODO_ID: ${{ inputs.zenodo-id }}
@@ -89,6 +107,9 @@ jobs:
           REF: ${{ github.ref }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           EVENT: ${{ github.event_name }}
+          APP_CLIENT_ID: ${{ inputs.app-client-id }}
+          HAS_TOKEN: ${{ secrets.token != '' }}
+          HAS_APP_KEY: ${{ secrets.app-private-key != '' }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
@@ -105,6 +126,15 @@ jobs:
             [[ $ZENODO_ID =~ ^[0-9]+$ ]] || fail "invalid zenodo-id: $ZENODO_ID"
             [[ $PIPELINE =~ ^[A-Za-z0-9._+][A-Za-z0-9._+/-]*$ && /$PIPELINE/ != */../* && /$PIPELINE/ != */./* && $PIPELINE != *//* ]] ||
               fail "invalid pipeline path: $PIPELINE"
+          fi
+          if [[ -n $APP_CLIENT_ID ]]; then
+            [[ $HAS_APP_KEY == true ]] ||
+              fail "app-client-id is set but the app-private-key secret isn't"
+          fi
+          if [[ -n $APP_CLIENT_ID || $HAS_TOKEN == true ]]; then
+            echo "update-ids=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "::notice::No GitHub token given; zenodo_ids.json won't be updated."
           fi
 
       - name: Check out the repo
@@ -132,6 +162,7 @@ jobs:
           fi
 
       - name: Validate and publish
+        id: publish
         env:
           PIPELINE: ${{ inputs.pipeline }}
           ZENODO_ID: ${{ inputs.zenodo-id }}
@@ -146,7 +177,7 @@ jobs:
           trap 'rm -f "$token_file"' EXIT
           printf '%s' "$ZENODO_TOKEN" >"$token_file"
           mkdir -p "$RUNNER_TEMP_DIR/output"
-          args=(--zenodo-token-file "$token_file" --no-clean-tree-check --yes)
+          args=(--zenodo-token-file "$token_file" --no-clean-tree-check --yes --update-zenodo-ids)
           if [[ -n $PIPELINE ]]; then
             args+=("$PIPELINE" --zenodo-id "$ZENODO_ID" --report "$RUNNER_TEMP_DIR/output/report.json")
           else
@@ -156,6 +187,49 @@ jobs:
           fi
           if [[ $COMMUNITY == true ]]; then args+=(--community); fi
           nipoppy-pipeline-tools publish "${args[@]}" | tee "$RUNNER_TEMP_DIR/output/publish.log"
+
+      # Do the rest even if publishing failed for some pipelines.
+      - name: Generate an app token
+        id: app-token
+        if: ${{ !cancelled() && steps.publish.conclusion != 'skipped' && inputs.app-client-id != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ inputs.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open a pull request that updates zenodo_ids.json
+        if: ${{ !cancelled() && steps.publish.conclusion != 'skipped' && steps.inputs.outputs.update-ids == 'true' }}
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          BRANCH: pipeline-tools-publish-${{ github.run_id }}-${{ github.run_attempt }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- zenodo_ids.json; then
+            echo "No new versions to record."
+            exit 0
+          fi
+          if [[ -n $APP_SLUG ]]; then
+            user_id=$(gh api "/users/${APP_SLUG}[bot]" --jq .id)
+            git config user.name "${APP_SLUG}[bot]"
+            git config user.email "${user_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          fi
+          git checkout -b "$BRANCH"
+          git add -- zenodo_ids.json
+          git commit -m "Record the Zenodo versions published by run $GITHUB_RUN_ID"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" "HEAD:refs/heads/${BRANCH}"
+          gh pr create --repo "$REPO" --head "$BRANCH" --base "$BASE" \
+            --title "Record new Zenodo versions in zenodo_ids.json" \
+            --body "Record ids of the versions published by $RUN_URL."
+          gh pr merge "$BRANCH" --repo "$REPO" --auto --squash
 
       - name: Upload the report
         if: always()
