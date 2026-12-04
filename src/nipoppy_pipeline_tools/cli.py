@@ -700,6 +700,12 @@ def _escape(text: str, is_property: bool = False) -> str:
     help="Create a new record even if Zenodo already has one of this pipeline "
     "version, e.g. one owned by someone else.",
 )
+@click.option(
+    "--update-zenodo-ids",
+    is_flag=True,
+    help="After uploading a new version, set the pipeline's record_id in "
+    "zenodo_ids.json to it.",
+)
 @click.option("--yes", is_flag=True, help="Don't ask for confirmation before upload.")
 @_publication_options
 def publish(
@@ -716,6 +722,7 @@ def publish(
     end_to_end_report: Path | None,
     mirror: str,
     new_record: bool,
+    update_zenodo_ids: bool,
     yes: bool,
     zenodo_ids_path: Path | None,
     default_branch: str,
@@ -733,6 +740,9 @@ def publish(
 
     With --changed-since, each changed pipeline is checked and uploaded in turn;
     one failing doesn't stop the others.
+
+    With --update-zenodo-ids, each new version's record id is written to
+    zenodo_ids.json; commit the change so that the next publish accepts it.
 
     \b
     Exit codes:
@@ -775,6 +785,7 @@ def publish(
         community=community,
         yes=yes,
         publication_options=(zenodo_ids_path, default_branch, no_clean_tree_check),
+        update_ids_path=ids_path if update_zenodo_ids else None,
     )
     if changed_since is not None:
         _publish_changed(publisher, changed_since, ids_path, summary_path)
@@ -818,6 +829,8 @@ class _Publisher:
     community: bool
     yes: bool
     publication_options: tuple[Path | None, str, bool]
+    # zenodo_ids.json to write new versions' record ids to; None to leave it.
+    update_ids_path: Path | None = None
 
     def publish(
         self,
@@ -858,12 +871,34 @@ class _Publisher:
         )
         if not result.succeeded:
             return _Outcome.UPLOAD_FAILED
+        if zenodo_id and self.update_ids_path is not None:
+            self._record_new_version(bundle, result.record_id)
         communities = self.config.setup.communities_for(
             bundle.pipeline_name, bundle.pipeline_version
         )
         if zenodo_id is None and communities:
             return self._request_inclusion(result.record_id, communities)
         return _Outcome.UPLOADED
+
+    def _record_new_version(self, bundle: Bundle, record_id: str | None) -> None:
+        """Set the record id of ``bundle``'s entry in zenodo_ids.json."""
+        path = relative_path(bundle.path, self.repo_root)
+        ids_path = self.update_ids_path
+        if record_id is None:
+            click.echo(
+                f"Nipoppy reported no new record id for {path} (e.g. because the "
+                f"files are unchanged); {ids_path.name} isn't updated.",
+                err=True,
+            )
+            return
+        ids = ZenodoIds.read(ids_path)
+        found = ids.by_path(path)
+        if found is None:
+            click.echo(f"{path} has no entry in {ids_path.name} to update.", err=True)
+            return
+        found[1].record_id = record_id
+        ids.write(ids_path)
+        click.echo(f"Set the record id of {path} in {ids_path.name} to {record_id}.")
 
     def _request_inclusion(
         self, record_id: str | None, communities: list[str]

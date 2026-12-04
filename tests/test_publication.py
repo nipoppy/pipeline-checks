@@ -476,6 +476,35 @@ class TestPublish:
         (call,) = FakeUpload.calls
         assert call["zenodo_id"] == zenodo_id
 
+    def test_update_zenodo_ids(self, publish, repo, monkeypatch):
+        write_ids(repo)
+        vcs(repo, "add", ".")
+        vcs(repo, "commit", "-m", "ids")
+        monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
+        result = publish("--yes", "--update-zenodo-ids")
+        assert result.exit_code == 0, result.output
+        ids = json.loads((repo / "zenodo_ids.json").read_text())
+        assert ids["concepts"]["1"]["record_id"] == FakeUpload.record_id
+
+    def test_zenodo_ids_unchanged_without_option(self, publish, repo, monkeypatch):
+        write_ids(repo)
+        vcs(repo, "add", ".")
+        vcs(repo, "commit", "-m", "ids")
+        monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
+        assert publish("--yes").exit_code == 0
+        assert (repo / "zenodo_ids.json").read_text() == ids_json("5")
+
+    def test_update_zenodo_ids_without_record_id(self, publish, repo, monkeypatch):
+        write_ids(repo)
+        vcs(repo, "add", ".")
+        vcs(repo, "commit", "-m", "ids")
+        monkeypatch.setattr(pub_checks, "ZenodoClient", lambda: FakeZenodo())
+        monkeypatch.setattr(FakeUpload, "record_id", None)
+        result = publish("--yes", "--update-zenodo-ids")
+        assert result.exit_code == 0, result.output
+        assert "no new record id" in result.output
+        assert (repo / "zenodo_ids.json").read_text() == ids_json("5")
+
     def test_refuses_zenodo_id_not_in_zenodo_ids(self, publish, repo):
         write_ids(repo)
         result = publish("--yes", "--zenodo-id", "99")
@@ -596,6 +625,12 @@ class TestPublishChanged:
         text = summary.read_text()
         assert f"`{BUNDLE_PATH}`: uploaded" in text
         assert f"`{SECOND_PATH}`: no entry in zenodo_ids.json" in text
+
+    def test_update_zenodo_ids(self, publish_changed, repo):
+        result = publish_changed("--changed-since", "HEAD~1", "--update-zenodo-ids")
+        assert result.exit_code == 0, result.output
+        ids = json.loads((repo / "zenodo_ids.json").read_text())
+        assert ids["concepts"]["1"]["record_id"] == FakeUpload.record_id
 
     def test_nothing_changed(self, publish_changed):
         result = publish_changed("--changed-since", "HEAD")
